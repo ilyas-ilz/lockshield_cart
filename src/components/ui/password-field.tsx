@@ -1,0 +1,8 @@
+"use client";
+import { Eye, EyeOff, LockKeyhole } from "lucide-react";
+import { useId, useState } from "react";
+/** A password box with an eye button. The text hides again when the form is sent. */
+export function PasswordField({ label, name, placeholder, hint, autoComplete }: { label: string; name: string; placeholder: string; hint?: string; autoComplete: "current-password" | "new-password" }) {
+  const id = useId(), [on, set] = useState(false), [caps, setCaps] = useState(false), I = on ? EyeOff : Eye;
+  return <div className="flex min-w-0 flex-col gap-1.5"><label htmlFor={id} className="text-[.9375rem] font-medium">{label}</label><span className="relative block"><LockKeyhole size={19} aria-hidden className="pointer-events-none absolute inset-y-0 left-4 my-auto text-mut" /><input id={id} name={name} type={on ? "text" : "password"} placeholder={placeholder} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} required aria-describedby={hint ? `${id}h` : undefined} onKeyUp={(e) => setCaps(e.getModifierState("CapsLock"))} onBlur={() => setCaps(false)} onKeyDown={(e) => { if (e.key === "Enter") set(false); }} className="input min-h-13 !pr-13 !pl-11.5" /><button type="button" aria-label={on ? "Hide password" : "Show password"} title={on ? "Hide password" : "Show password"} aria-pressed={on} onClick={() => set(!on)} className="absolute inset-y-0.5 right-0.5 grid w-11 place-items-center rounded-xl text-mut hover:text-ink"><I size={20} aria-hidden /></button></span><span role="status" className={caps ? "text-sm font-medium text-warn" : "sr-only"}>{caps ? "Caps Lock is on" : ""}</span>{hint && <p id={`${id}h`} className="text-sm text-mut">{hint}</p>}</div>;
+}

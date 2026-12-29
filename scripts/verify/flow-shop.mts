@@ -1,0 +1,27 @@
+/** A visitor's journey in a real phone-size browser: search, cart, order, quote with a file. */
+import { chromium } from "playwright-core";
+import { MongoClient } from "mongodb";
+const base = process.env.BASE ?? "http://localhost:3100", mc = new MongoClient(process.env.MONGODB_URI ?? "mongodb://127.0.0.1:27117/?replicaSet=lockshield"), db = mc.db(process.env.MONGODB_DB ?? "lockshield");
+let fails = 0; const ok = (n: string, v: unknown) => { if (!v) fails++; console.log(v ? "PASS" : "FAIL", n); };
+const b = await chromium.launch({ channel: "chrome" }), c = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: "reduce" });
+await c.route(/wa\.me|whatsapp\.com/, (r) => r.fulfill({ body: "ok" })); c.setDefaultTimeout(20000);
+const p = await c.newPage(), errs: string[] = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error" && !/404/.test(m.text())) errs.push(m.text().slice(0, 200)); });
+const phone = "050 " + String(Math.floor(1e6 + Math.random() * 8e6)), e164 = "+971" + phone.replace(/\D/g, "").slice(1);
+await p.goto(base + "/?utm_source=test&utm_campaign=flow", { waitUntil: "networkidle" });
+await p.getByRole("button", { name: /^Add to cart/ }).first().click(); await p.getByRole("link", { name: "Cart, 1 item" }).waitFor(); ok("add to cart updates the count", true);
+await p.getByRole("combobox", { name: "Search products" }).fill("FKPD6"); await p.getByRole("option").first().waitFor(); await p.keyboard.press("ArrowDown"); await p.keyboard.press("Enter"); await p.waitForURL(/\/product\/.*fkpd6/i); ok("search suggestion opens by keyboard", true);
+await p.getByRole("button", { name: /^One more/ }).click(); await p.getByRole("button", { name: /^Add to cart ?AED/ }).click(); await p.getByRole("link", { name: "Cart, 3 items" }).waitFor(); ok("quantity is respected", true);
+await p.goto(base + "/cart/"); await p.getByText("Summary").waitFor(); await p.getByRole("button", { name: "Place order" }).click(); await p.getByText("Enter your name").waitFor(); ok("empty form names the problem", await p.getByText(/Enter a mobile number/).isVisible());
+await p.getByLabel("Your name").fill("Test Visitor"); await p.getByLabel("Mobile number").fill(phone); await p.getByLabel("Company TRN").fill("123"); await p.getByRole("button", { name: "Place order" }).click(); await p.getByText("A UAE TRN has 15 digits").waitFor(); ok("bad TRN refused", true); ok("typed name is kept after an error", (await p.getByLabel("Your name").inputValue()) === "Test Visitor");
+ok("unfinished cart was kept", await db.collection("carts").findOne({ phone: e164 }));
+await p.getByLabel("Company TRN").fill(""); await p.getByRole("button", { name: "Place order" }).dblclick(); await p.waitForURL(/\/order\//); await p.getByRole("heading", { name: "Your order is saved" }).waitFor();
+const o = await db.collection("orders").find({ "contact.phone": e164 }).toArray(); ok("double tap made one order", o.length === 1); ok("order has 2 lines, 3 items", o[0]?.lines.length === 2 && o[0].lines.reduce((s: number, l: any) => s + l.qty, 0) === 3);
+const lead = await db.collection("leads").findOne({ orderId: o[0]!._id }); ok("lead knows the campaign", lead?.attribution.source === "test" && lead.attribution.landing === "/"); ok("unfinished cart was closed", !(await db.collection("carts").findOne({ phone: e164 })));
+ok("WhatsApp link names the order", decodeURIComponent((await p.getByRole("link", { name: "Send on WhatsApp" }).getAttribute("href"))!).includes(o[0]!.no)); await p.waitForTimeout(1700); ok("cart is empty after ordering", await p.getByRole("link", { name: "Cart, 0 items" }).isVisible());
+await p.goto(base + "/request-a-quote/?about=Test%20valve"); await p.waitForFunction(() => (document.querySelector("textarea") as any)?.value.includes("Test valve")); ok("quote form is filled from the product", true);
+await p.locator("#boq").setInputFiles({ name: "evil.pdf", mimeType: "application/pdf", buffer: Buffer.from("MZ not a pdf") }); await p.getByText("File added").waitFor(); await p.getByLabel("Your name").fill("Test Visitor"); await p.getByLabel("Mobile number").fill(phone); await p.getByRole("button", { name: "Get my price" }).click(); await p.getByText("The file did not arrive").waitFor(); ok("a fake PDF is refused", true);
+await p.locator("#boq").setInputFiles({ name: "list.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 test") }); await p.getByText("File added").waitFor(); await p.getByRole("button", { name: "Get my price" }).click(); await p.getByText("We have your request").waitFor();
+const l2 = await db.collection("leads").find({ phone: e164 }).toArray(); ok("BOQ lead has a private file", l2.some((x) => x.source === "boq" && /^private\//.test(x.fileKey))); ok("one customer for both", new Set(l2.map((x) => String(x.customerId))).size === 1);
+const f = l2.find((x) => x.fileKey)!; const pub = await c.request.get(`${base}/media/${f.fileKey}`); ok("private file is not public", pub.status() >= 400);
+ok("wrong order link is 404", (await c.request.get(base + "/order/aaaaaaaaaaaaaaaaaaaaaaaa/")).status() === 404); ok("no page errors", !errs.length); if (errs.length) console.log(errs);
+await b.close(); await mc.close(); process.exit(fails ? 1 : 0);

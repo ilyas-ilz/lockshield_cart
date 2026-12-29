@@ -1,0 +1,2 @@
+import { client, db } from "@/server/db"; const f = async (c: string, q = {}) => String((await db.collection(c).findOne(q))?._id);
+console.log(["admin/leads/" + (await f("leads", { stage: "Quoted" })), "admin/customers/" + (await f("customers")), "admin/orders/" + (await f("orders", { status: "New" })), "admin/quotes/" + (await f("quotes")), "admin/invoices/" + (await f("invoices")), "admin/tasks/" + (await f("tasks")), "admin/inbox/" + (await f("conversations")), "admin/staff/" + (await f("user", { roles: "sales" }))].map((x) => x + "/").join(" ")); await client.close();

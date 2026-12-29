@@ -1,0 +1,21 @@
+node_modules/
+.next/
+.data/
+data/raw/
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+.next-check/
+
+# Local design/test captures and reports (regenerable, not source)
+.taste-skill/
+test-results/
+playwright-report/
+blob-report/
+coverage/
+.nyc_output/
+
+# Local VS Code Explorer preferences
+.vscode/settings.json
+

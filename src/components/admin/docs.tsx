@@ -1,0 +1,9 @@
+import { aed, amount } from "@/core/money";
+import { vatNote } from "@/core/pricing";
+import type { Line, Totals } from "@/server/crm-types";
+import { Pic } from "../ui/pic";
+import { Table } from "./ui";
+const unit = (l: Line) => l.unitFils === null ? "Price needed" : amount(l.unitFils) + (l.vatBps === undefined || l.vatBps === null ? "" : " " + vatNote({ vatBps: l.vatBps, pricesIncludeVat: l.pricesIncludeVat ?? false }));
+export const LinesView = ({ lines }: { lines: Line[] }) => <Table cols={[{ h: "Item", w: true }, { h: "Qty", r: true }, { h: "Unit price", r: true }, { h: "Amount", r: true }]} rows={lines.map((l, i) => ({ key: String(i), cells: [<span key="a" className="flex items-center gap-3">{l.imageKey && <Pic k={l.imageKey} alt="" sizes="48px" className="size-12 shrink-0 object-contain" />}<span><span className="font-medium">{l.name}</span>{l.sku && <span className="block text-sm text-mut">{l.sku}</span>}</span></span>, l.qty, unit(l), l.unitFils === null ? "" : amount(l.unitFils * l.qty)] }))} />;
+/* vatBps is only the shop default label fallback; lines may carry mixed VAT, so the label stays plain. */
+export const TotalsView = ({ t }: { t: Totals; vatBps: number }) => <dl className="grid grid-cols-2 gap-y-2 border-t border-line px-4.5 py-3"><dt className="text-mut">Items</dt><dd className="text-right">{aed(t.goodsFils)}</dd><dt className="text-mut">Delivery</dt><dd className="text-right">{t.deliveryFils === null ? "To be agreed" : t.deliveryFils ? aed(t.deliveryFils) : "Free"}</dd>{t.netFils !== undefined && <><dt className="text-mut">Before VAT</dt><dd className="text-right">{aed(t.netFils)}</dd></>}<dt className="text-mut">VAT</dt><dd className="text-right">{aed(t.vatFils)}</dd><dt className="font-semibold">Total</dt><dd className="text-right text-xl font-semibold tracking-tight">{t.needsQuote ? "Price needed" : aed(t.totalFils)}</dd></dl>;

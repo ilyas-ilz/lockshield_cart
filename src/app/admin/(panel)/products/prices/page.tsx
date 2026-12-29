@@ -1,0 +1,5 @@
+import { PriceFile } from "@/components/admin/price-file";
+import { Pad, Panel, Top } from "@/components/admin/ui";
+import { pageRole } from "@/server/staff";
+export const metadata = { title: "Update prices" };
+export default async function Prices() { await pageRole("catalogue"); return <><Top title="Update prices from a file" sub="You see every change before anything is saved." /><div className="grid items-start gap-3 xl:grid-cols-[1.7fr_1fr]"><PriceFile /><Panel title="How the file should look"><Pad className="grid gap-3"><p>Download the product list, change the Price column in Excel, and save it as CSV. Rows you leave alone change nothing.</p><a href="/admin/export/?kind=products" className="btn btn-soft justify-self-start">Download the list</a><ul className="list-disc pl-5"><li>Products are matched by <strong>ID</strong>, or by <strong>Part number</strong>.</li><li>An empty price changes nothing.</li><li>Write <strong>ask</strong> to remove a price.</li><li>In stock: <strong>yes</strong> or <strong>no</strong>.</li></ul></Pad></Panel></div></>; }

@@ -1,0 +1,15 @@
+import { notFound } from "next/navigation";
+import { ActButton, ActForm } from "@/components/admin/act";
+import { RoleBoxes } from "@/components/admin/role-boxes";
+import { Chip, KV, More, Pad, Panel, Top } from "@/components/admin/ui";
+import { Field } from "@/components/store/field";
+import { editStaff, newPass, setActive, setOff } from "@/server/actions/manage";
+import { leads, listStaff } from "@/server/repos/people";
+import { tasks } from "@/server/repos/tasks";
+import { pageRole } from "@/server/staff";
+export const metadata = { title: "Staff member" };
+export default async function StaffMember({ params }: { params: Promise<{ id: string }> }) {
+  const me = await pageRole("admin"), { id } = await params, p = (await listStaff(true)).find((x) => x.id === id); if (!p) notFound(); const [open, jobs] = await Promise.all([leads().countDocuments({ ownerId: id, stage: { $in: ["New", "Contacted", "Quoted"] } }), tasks().countDocuments({ assigneeId: id, status: { $ne: "Done" } })]);
+  return <><Top title={p.name} sub={<Chip t={!p.active ? "Switched off" : p.off ? "On leave" : "Working"} k={!p.active ? "n" : p.off ? "a" : "g"} />}>{p.active && <ActButton action={setOff.bind(null, id, !p.off)} ask={{ title: p.off ? "Back at work?" : "Mark on leave?", text: p.off ? "New leads can be given to this person again." : "New leads will not be given to this person.", yes: p.off ? "Back at work" : "Mark on leave", no: "Cancel" }}>{p.off ? "Back at work" : "Mark on leave"}</ActButton>}</Top><div className="grid items-start gap-3 xl:grid-cols-[1.5fr_1fr]"><Panel title="Name and roles"><Pad><ActForm key={p.name + p.roles.join()} action={editStaff.bind(null, id)} className="grid gap-4"><Field name="name" label="Full name" defaultValue={p.name} required /><RoleBoxes on={p.roles} /><button className="btn btn-red justify-self-start">Save</button></ActForm></Pad></Panel>
+    <div className="flex flex-col gap-3"><Panel title="Work"><Pad><KV items={[["Signs in with", p.email], ["Open leads", open ? <More key="l" href={`/admin/leads/?view=table&owner=${id}`}>{open}</More> : 0], ["Open tasks", jobs ? <More key="t" href={`/admin/tasks/?show=${id}`}>{jobs}</More> : 0]]} /></Pad></Panel><Panel title="Sign-in"><Pad className="grid justify-items-start gap-3"><p>A new password signs this person out everywhere.</p><ActButton action={newPass.bind(null, id)} ask={{ title: "Make a new password?", text: "The old password stops working and this person is signed out everywhere.", yes: "Make new password", no: "Cancel" }}>New password</ActButton>{id !== me.id && (p.active ? <><p className="mt-2">When someone leaves, switch the account off. Their open leads go back to the lead desk and their history stays.</p><ActButton action={setActive.bind(null, id, false)} ask={{ title: "Switch this account off?", text: "They are signed out now. Their open leads go back to the lead desk.", yes: "Switch off", danger: true }} className="btn btn-tint">Switch account off</ActButton></> : <ActButton action={setActive.bind(null, id, true)}>Switch account on</ActButton>)}</Pad></Panel></div></div></>;
+}

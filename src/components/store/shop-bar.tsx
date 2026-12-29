@@ -1,0 +1,28 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { ChevronDown, ChevronRight, LayoutGrid, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { Group } from "@/server/cached";
+import { Pic } from "../ui/pic";
+const at = (p: string) => `/product-category/${p}/`, n = (x: number) => x.toLocaleString("en-US");
+/** The red bar: every category is one press away on a computer and on a phone. The full list is in the page for search engines. */
+export function ShopBar({ groups, links }: { groups: Group[]; links: { label: string; href: string }[] }) {
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), btn = useRef<HTMLButtonElement>(null), rawPath = usePathname();
+  /* Active-link class/aria-current only after mount: the prerendered bar and the
+     first client render then agree exactly (no hydration class mismatch). */
+  const [mounted, setMounted] = useState(false), path = mounted ? rawPath : "";
+  useEffect(() => setMounted(true), []);
+  useEffect(() => setOpen(false), [rawPath]);
+  useEffect(() => { if (!open) return; const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false); }, key = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); btn.current?.focus(); } }; document.addEventListener("pointerdown", out); document.addEventListener("keydown", key); return () => { document.removeEventListener("pointerdown", out); document.removeEventListener("keydown", key); }; }, [open]);
+  /* focus outline sits inside the item: the bar scrolls sideways, so an outside outline is clipped top and bottom. */
+  const item = "u-slide inline-flex min-h-11 shrink-0 items-center px-2.5 text-[.9375rem] font-medium whitespace-nowrap transition-colors duration-200 [--u-bottom:.45rem] [--u-inset:.625rem] hover:bg-deep focus-visible:outline-offset-[-3px] active:bg-deep xl:px-3 xl:[--u-inset:.75rem]" , on = (h: string) => (path.startsWith(h) ? "bg-deep" : "");
+  /* Long category names cannot all fit beside the menu links below 2xl, and the hidden
+     scrollbar made the last one look clipped ("Special Sy…"). Fewer groups show in the
+     bar at lg/xl; every group stays in "All categories" and in the phone scroll row. */
+  const barGroups = groups.slice(0, 7), barLinks = links.filter((l) => !/^https:\/\/lockshield\.ae\/?$/.test(l.href)); /* the hard-coded Services & AMC link below is that same destination */
+  return <div className="sticky top-0 z-40 bg-red text-white shadow-[0_6px_18px_-10px_rgb(15_16_19/.55)]"><nav aria-label="Main" className="wrap no-bar flex scroll-px-4 overflow-x-auto"><button ref={btn} type="button" aria-expanded={open} aria-controls="all-categories" onClick={() => setOpen(!open)} className={`${item} -ml-3 gap-2 ${open ? "bg-deep" : ""}`}><LayoutGrid size={18} aria-hidden />All categories<ChevronDown size={16} aria-hidden className={`transition-transform ${open ? "rotate-180" : ""}`} /></button>
+      {barGroups.map((g, i) => <Link key={g.path} href={at(g.path)} aria-current={path.startsWith(at(g.path)) ? "page" : undefined} className={`${item} ${on(at(g.path))} ${i >= 6 ? "lg:max-2xl:hidden" : i >= 4 ? "lg:max-xl:hidden" : ""}`}>{g.name}</Link>)}<span className="flex lg:ml-auto">{barLinks.map((l) => <Link key={l.href + l.label} href={l.href} aria-current={path.startsWith(l.href) ? "page" : undefined} className={`${item} ${on(l.href)}`}>{l.href === "/services/" && l.label === "Services" ? "Our services" : l.label}</Link>)}<a href="https://lockshield.ae" className={`${item} pr-12 lg:pr-3`}>Services &amp; AMC</a>{/* pr-12 clears the 2.5rem fade at the right edge, so the last link is not half-faded when scrolled to the end */}</span></nav><span aria-hidden className="pointer-events-none absolute top-0 right-0 h-11 w-10 bg-gradient-to-l from-red via-red/70 to-transparent lg:hidden" />
+    <div ref={box} id="all-categories" hidden={!open} className="drop-in absolute inset-x-0 top-full z-40 max-h-[calc(100dvh-10rem)] overflow-y-auto bg-white pb-28 text-ink shadow-[0_40px_60px_-30px_rgb(15_16_19/.45)] lg:pb-0"><div className="wrap py-4 lg:py-6"><div className="mb-2 flex items-center justify-between lg:mb-4"><Link href="/shop/" className="u-slide inline-flex min-h-11 items-center gap-1 font-semibold text-red [--u-bottom:.55rem]">See every product<ChevronRight size={18} aria-hidden /></Link><button type="button" onClick={() => { setOpen(false); btn.current?.focus(); }} aria-label="Close categories" className="press grid size-11 place-items-center rounded-full bg-soft hover:bg-grey"><X size={19} aria-hidden /></button></div>
+      <ul className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">{groups.map((g) => <li key={g.path} className="flex gap-3.5"><span className="block size-16 shrink-0 rounded-xl bg-soft p-2">{g.image && <Pic k={g.image} alt="" sizes="64px" className="size-full object-contain mix-blend-multiply" />}</span><div className="min-w-0"><Link href={at(g.path)} className="inline-flex min-h-8 max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 leading-tight font-semibold transition-colors duration-150 hover:text-red"><span className="min-w-0 [overflow-wrap:anywhere]">{g.name}</span><span className="shrink-0 text-sm font-normal text-mut">{n(g.count)}</span></Link><ul>{g.children.slice(0, 7).map((c) => <li key={c.path}><Link href={at(c.path)} className="inline-flex min-h-8 items-center gap-2 text-[.9375rem] leading-tight transition-colors duration-150 hover:text-red hover:underline max-lg:min-h-11">{c.name}</Link></li>)}</ul></div></li>)}</ul></div></div></div>;
+}
