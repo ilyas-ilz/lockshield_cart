@@ -17,6 +17,7 @@ const schema = z.object({
   R2_ACCESS_KEY_ID: z.string().optional(),
   R2_SECRET_ACCESS_KEY: z.string().optional(),
   MEDIA_BASE_URL: z.string().default("/media"),
+  R2_PUBLIC_URL: z.string().optional(),
   WHATSAPP_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_ID: z.string().optional(),
   WHATSAPP_APP_SECRET: z.string().optional(),
@@ -31,6 +32,8 @@ const schema = z.object({
 const clean = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ""));
 /** Names people often use instead of ours. The admin names work in any mix of capitals, also on Linux servers. */
 clean.R2_BUCKET ??= clean.R2_BUCKET_NAME;
+/* R2_PUBLIC_URL is the name Cloudflare shows for a bucket's public address; it means the same as MEDIA_BASE_URL. */
+clean.MEDIA_BASE_URL ??= clean.R2_PUBLIC_URL?.replace(/\/$/, "");
 for (const ours of ["ADMIN_USERNAME", "ADMIN_PASSWORD"]) clean[ours] ??= Object.entries(clean).find(([k]) => k.toUpperCase() === ours)?.[1];
 const parsed = schema.safeParse(clean);
 if (!parsed.success) throw new Error("Missing or invalid settings: " + parsed.error.issues.map((i) => i.path.join(".")).join(", "));

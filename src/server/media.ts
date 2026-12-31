@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import sharp from "sharp";
+import { SAFE_KEY } from "@/core/media-url";
 import { env } from "@/env";
+/* sharp and node:fs are loaded lazily inside the functions that need them: sharp is a native
+   binary that does not exist on Cloudflare Workers, and a top-level import would crash every
+   route that touches this module (including public picture serving) at load time. */
 import { extOf, FILE_TYPES } from "./upload";
 import type { Image } from "./types";
 
@@ -12,22 +13,23 @@ import type { Image } from "./types";
 const r2 = env.R2_ENDPOINT && env.R2_BUCKET && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY
   ? new S3Client({ region: "auto", endpoint: env.R2_ENDPOINT, credentials: { accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY } })
   : null;
-const ROOT = path.resolve(/* turbopackIgnore: true */ process.cwd(), ".data/media");
-/** No dots in a row, so a name can never climb to another folder. */
-export const SAFE_KEY = /^(public|private)\/(?!.*\.\.)[a-z0-9][a-z0-9/_.-]*$/;
-const local = (key: string) => {
+export { SAFE_KEY };
+const local = async (key: string) => {
   if (!SAFE_KEY.test(key)) throw new Error("Bad file name");
-  return path.join(ROOT, key);
+  const path = (await import("node:path")).default;
+  return path.join(path.resolve(/* turbopackIgnore: true */ process.cwd(), ".data/media"), key);
 };
 export async function putObject(key: string, body: Buffer, type: string) {
   if (r2) { await r2.send(new PutObjectCommand({ Bucket: env.R2_BUCKET, Key: env.R2_FOLDER + key, Body: body, ContentType: type, CacheControl: key.startsWith("public/") ? "public, max-age=31536000, immutable" : "private, no-store" })); return; }
-  const f = local(key); await mkdir(path.dirname(f), { recursive: true }); await writeFile(f, body);
+  const [{ mkdir, writeFile }, path] = await Promise.all([import("node:fs/promises"), import("node:path")]);
+  const f = await local(key); await mkdir(path.dirname(f), { recursive: true }); await writeFile(f, body);
 }
 export async function getObject(key: string): Promise<Buffer | null> {
   if (!SAFE_KEY.test(key)) return null;
   try {
     if (r2) { const r = await r2.send(new GetObjectCommand({ Bucket: env.R2_BUCKET, Key: env.R2_FOLDER + key })); return Buffer.from(await r.Body!.transformToByteArray()); }
-    return await readFile(local(key));
+    const { readFile } = await import("node:fs/promises");
+    return await readFile(await local(key));
   } catch { return null; }
 }
 /** How a private file may open. Photos show in the browser; everything else is only downloaded, whatever the sender called it. */
@@ -43,6 +45,7 @@ export const uploadLink = (key: string, size: number, type: string) => (r2 ? get
 export const WIDTHS = [320, 640, 1200] as const;
 /** Stores three WebP sizes named by content, so the same picture is never stored twice. */
 export async function putImage(body: Buffer, alt: string): Promise<Image> {
+  const sharp = (await import("sharp")).default;
   const src = sharp(body, { limitInputPixels: 50_000_000 }).rotate();
   const key = "public/img/" + createHash("sha256").update(body).digest("hex").slice(0, 20);
   let w = 0, h = 0;

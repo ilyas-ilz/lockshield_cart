@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import { csp } from "./src/core/csp";
 
-const https = /^https:\/\//.test(process.env.SITE_URL ?? ""), policy = csp({ dev: process.env.NODE_ENV === "development", https, media: process.env.MEDIA_BASE_URL, storage: process.env.R2_ENDPOINT, ga: !!process.env.NEXT_PUBLIC_GA_ID });
+const https = /^https:\/\//.test(process.env.SITE_URL ?? ""), policy = csp({ dev: process.env.NODE_ENV === "development", https, media: process.env.MEDIA_BASE_URL || process.env.R2_PUBLIC_URL, storage: process.env.R2_ENDPOINT, ga: !!process.env.NEXT_PUBLIC_GA_ID });
 
 const config: NextConfig = {
   distDir: process.env.CHECK_DIST || ".next", // test copies keep their own saved pages

@@ -1,4 +1,4 @@
-import { getObject, SAFE_KEY } from "@/server/media";
+import { SAFE_KEY } from "@/core/media-url";
 import { calm } from "@/server/rate-limit";
 import { env } from "@/env";
 /** Exactly the names our own pictures get. Anything else is refused before storage is asked, so nobody can go looking for other files. */
@@ -9,6 +9,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ key: strin
   const key = (await params).key.join("/").replace(/\/$/, "");
   if (!SAFE_KEY.test(key) || !PICTURE.test(key)) return gone();
   if (env.MEDIA_BASE_URL.startsWith("https://")) return Response.redirect(`${env.MEDIA_BASE_URL}/${key}`, 308);
+  /* Storage code loads only when pictures are served from here, so the redirect above never touches it. */
+  const { getObject } = await import("@/server/media");
   const f = await getObject(key); if (!f) return (await calm("media")) ? gone() : new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
   return new Response(new Uint8Array(f), { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=31536000, immutable", "CDN-Cache-Control": "public, max-age=31536000, immutable" } });
 }
