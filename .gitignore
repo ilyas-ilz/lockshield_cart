@@ -7,6 +7,10 @@ data/raw/
 *.tsbuildinfo
 next-env.d.ts
 .next-check/
+.open-next/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
 
 # Local design/test captures and reports (regenerable, not source)
 .taste-skill/
