@@ -14,7 +14,7 @@ export const staffWith = async (...roles: Role[]) => (await listStaff()).filter(
 export async function upsertCustomer(c: Partial<Contact> & { name: string; phone: string }, session?: ClientSession): Promise<Customer> {
   const now = new Date(), old = await customers().findOne({ $or: [{ phone: c.phone }, { mergedPhones: c.phone }] }, { session });
   if (old) {
-    const set: Record<string, unknown> = { lastContactAt: now };
+    const set: Partial<Customer> = { lastContactAt: now };
     for (const k of ["email", "company", "trn", "emirate", "address"] as const) if (c[k] && !old[k]) set[k] = c[k];
     if (c.name && (!old.name || old.name === old.phone)) set.name = c.name;
     /* Anyone can type a phone number, so staff see what a new request added before they put it on an invoice. */
