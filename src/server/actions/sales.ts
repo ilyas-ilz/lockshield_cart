@@ -1,13 +1,16 @@
 "use server";
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { ObjectId } from "mongodb";
+import { has } from "@/core/access";
 import { ORDER_STATUS, TASK_STATUS } from "@/core/crm";
 import { fromDay, pastDueError, todayDubai } from "@/core/dates";
 import { toFils } from "@/core/money";
 import type { Line } from "../crm-types";
+import { later } from "../later";
 import { editOrder, moveOrder, orders, tellOrders } from "../repos/orders";
 import { acceptQuote, createQuote, editQuote, quotes, setQuote } from "../repos/quotes";
-import { addPayment, blankInvoice, creditInvoice, invoiceFromOrder, issueInvoice, saveInvoice } from "../repos/invoices";
+import { addPayment, blankInvoice, creditInvoice, invoiceFromOrder, invoices, issueInvoice, saveInvoice } from "../repos/invoices";
 import { createTask, isLink, linkFor, mayTask, moveTask, tasks } from "../repos/tasks";
 import { leads, listStaff, notify } from "../repos/people";
 import { act, audit, Denied, type Result, type Staff } from "../staff";
@@ -19,8 +22,10 @@ function lines(f: FormData): Line[] { let j: unknown; try { j = JSON.parse(Strin
 const day = (f: FormData, k: string, label: string) => { const d = fromDay(str(f, k)); if (!d) throw new Error(`Choose the ${label}`); return d; }, days = (f: FormData) => z.coerce.number().int().min(1, "Validity must be at least one day").max(365).parse(f.get("days"));
 
 /* Automation trigger after a real status move. Version makes the event id stable per move. */
-async function orderAutomation(id: string, to: string) { const o = await orders().findOne({ _id: new ObjectId(id) }, { projection: { customerId: 1, version: 1, leadId: 1 } }); if (!o) return; void import("../repos/automations").then(({ runAutomations }) => runAutomations({ trigger: "order-status", eventId: `order:${id}:${to}:${o.version}`, orderId: id, customerId: String(o.customerId), leadId: o.leadId ? String(o.leadId) : undefined, orderStatus: to })).catch((e) => console.error("Automation failed", (e as Error).message)); }
-export const orderStatus = async (id: string, version: number, _: P, f: FormData) => act(["orders"], async (s) => { const to = z.enum(ORDER_STATUS).parse(f.get("to")); await moveOrder(id24(id), num(version), to, s); await orderAutomation(id, to); return `Order is now ${to.toLowerCase()}`; }); 
+async function orderAutomation(id: string, to: string) { const o = await orders().findOne({ _id: new ObjectId(id) }, { projection: { customerId: 1, version: 1, leadId: 1 } }); if (!o) return; later("Automation failed", async () => (await import("../repos/automations")).runAutomations({ trigger: "order-status", eventId: `order:${id}:${to}:${o.version}`, orderId: id, customerId: String(o.customerId), leadId: o.leadId ? String(o.leadId) : undefined, orderStatus: to })); }
+export const orderStatus = async (id: string, version: number, _: P, f: FormData) => act(["orders"], async (s) => { const to = z.enum(ORDER_STATUS).parse(f.get("to")); await moveOrder(id24(id), num(version), to, s); await orderAutomation(id, to); return moved(id, to); });
+/** After a cancel, an invoice may still be open. Staff hear about it at once instead of at the end of the month. */
+async function moved(id: string, to: string) { revalidateTag("products", "max"); const v = to === "Cancelled" ? await invoices().findOne({ orderId: new ObjectId(id), status: { $in: ["Draft", "Issued"] }, creditOf: null }, { projection: { no: 1, officialNo: 1, status: 1 } }) : null; return `Order is now ${to.toLowerCase()}${v ? `. Invoice ${v.officialNo ?? v.no} is still ${v.status === "Issued" ? "open: ask accounts for a credit note" : "a draft: do not issue it"}` : ""}`; }
 /** One save for the whole order page. A button with a status saves first, then moves the order. */
 export const saveOrder = async (id: string, version: number, _: P, f: FormData) => act(["orders"], async (s) => {
   const o = await orders().findOne({ _id: new ObjectId(id24(id)) }); if (!o) throw new Error("Order not found");
@@ -32,7 +37,7 @@ export const saveOrder = async (id: string, version: number, _: P, f: FormData) 
   const trn = z.string().refine((x) => !x || /^\d{15}$/.test(x), "A UAE TRN has 15 digits").parse(str(f, "trn", 30).replace(/\s/g, ""));
   await editOrder(id, num(version), { ...(f.has("lines") && { lines: lines(f) }), deliveryAt: at, paymentMethod: str(f, "method", 60), checks: f.getAll("check").map((c) => String(c).slice(0, 80)), contact: { ...o.contact, address: str(f, "address", 300), company: str(f, "company", 120), trn } }, s, to);
   if (to && to !== o.status) await orderAutomation(id, to);
-  return to ? `Order is now ${to.toLowerCase()}` : "Order saved"; 
+  if (f.has("lines")) revalidateTag("products", "max"); return to ? moved(id, to) : "Order saved";
 });
 export const orderInvoice = async (id: string) => act(["accounts"], async (s) => { const v = await invoiceFromOrder(id24(id), s.name); return { msg: "Invoice draft ready", href: `/admin/invoices/${v._id}/` }; });
 
@@ -40,7 +45,7 @@ async function myQuote(s: Staff, id: string) { const q = await quotes().findOne(
 export const newQuote = async (customerId: string, leadId: string | null, _: P, f: FormData) => act(["hr", "sales", "orders"], async (s) => { if (s.own) { const l = await leads().findOne({ customerId: new ObjectId(id24(customerId)), ownerId: s.id }); if (!l) throw new Denied(); } if (leadId && !(await leads().findOne({ _id: new ObjectId(id24(leadId)), customerId: new ObjectId(id24(customerId)), ...(s.own && { ownerId: s.id }) }))) throw new Denied(); const q = await createQuote({ customerId: new ObjectId(id24(customerId)), leadId: leadId ? new ObjectId(id24(leadId)) : null, lines: lines(f), days: days(f), terms: str(f, "terms"), staff: s }); return { msg: `Quotation ${q.no} saved`, href: `/admin/quotes/${q._id}/` }; });
 export const saveQuote = async (id: string, _: P, f: FormData) => act(["hr", "sales", "orders"], async (s) => { await myQuote(s, id); await editQuote(id, ver(f), lines(f), days(f), str(f, "terms")); return "Quotation saved"; });
 export const quoteStatus = async (id: string, _: P, f: FormData) => act(["hr", "sales", "orders"], async (s) => { await myQuote(s, id); await setQuote(id, z.enum(["Sent", "Declined"]).parse(f.get("to")), s.name); return "Saved"; });
-export const quoteToOrder = async (id: string) => act(["hr", "sales", "orders"], async (s) => { await myQuote(s, id); const o = await acceptQuote(id, s); await tellOrders(o); return `Order ${o.no} created`; });
+export const quoteToOrder = async (id: string) => act(["hr", "sales", "orders"], async (s) => { await myQuote(s, id); const o = await acceptQuote(id, s); await tellOrders(o); revalidateTag("products", "max"); await orderAutomation(String(o._id), o.status); return { msg: `Order ${o.no} created`, ...(!s.own && has(s.roles, ["orders", "accounts"]) && { href: `/admin/orders/${o._id}/` }) }; });
 
 export const newInvoice = async (_: P, f: FormData) => act(["accounts"], async (s) => { const v = await blankInvoice(id24(str(f, "customerId")), s.name); return { msg: "Draft ready", href: `/admin/invoices/${v._id}/` }; });
 export const editInvoice = async (id: string, _: P, f: FormData) => act(["accounts"], async (s) => { await saveInvoice(id24(id), ver(f), { lines: lines(f), buyer: { name: str(f, "buyerName", 200), address: str(f, "buyerAddress", 400), trn: str(f, "buyerTrn", 30).replace(/\s/g, ""), notRegistered: f.get("notRegistered") === "on" }, invoiceDate: day(f, "invoiceDate", "invoice date"), supplyDate: day(f, "supplyDate", "supply date"), dueAt: day(f, "dueAt", "due date"), terms: str(f, "terms") }); await audit(s, "Edited invoice draft", id); return "Draft saved"; });

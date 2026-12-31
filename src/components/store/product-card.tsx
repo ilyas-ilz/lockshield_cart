@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { CheckCircle2, Clock3, MessageCircle } from "lucide-react";
 import { aed } from "@/core/money";
 import { breakdown } from "@/core/pricing";

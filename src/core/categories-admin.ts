@@ -2,7 +2,7 @@ export type CatLike = { id: number; parentId: number; path: string; slug?: strin
 export type Health = "complete" | "missing-intro" | "missing-faqs" | "missing-both";
 /** One content-health state per category, so a row needs one pill, not two stacked badges. */
 export const healthOf = (c: Pick<CatLike, "intro" | "answers">): Health => c.intro && c.answers > 0 ? "complete" : !c.intro && c.answers === 0 ? "missing-both" : !c.intro ? "missing-intro" : "missing-faqs";
-export const HEALTH_LABEL: Record<Health, string> = { complete: "Complete", "missing-intro": "Missing intro", "missing-faqs": "Missing FAQs", "missing-both": "Missing both" };
+export const HEALTH_LABEL: Record<Health, string> = { complete: "Complete", "missing-intro": "No intro text", "missing-faqs": "No questions", "missing-both": "No text yet" };
 /** Roots are parentId 0 or a parent that no longer exists. Product total sums roots only:
     a parent count already includes its subcategories, so summing every row double-counts. */
 export function categoryStats<T extends CatLike>(rows: T[]) {

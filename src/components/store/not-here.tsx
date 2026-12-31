@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { getGroups } from "@/server/cached";
 import { GroupTiles } from "./group-tiles";
 export async function NotHere() {

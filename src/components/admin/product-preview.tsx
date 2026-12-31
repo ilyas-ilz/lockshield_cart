@@ -5,6 +5,7 @@ import { imageUrl } from "@/core/media-url";
 import { aed, toFils } from "@/core/money";
 import { breakdown, pct } from "@/core/pricing";
 import { stockLabel } from "@/core/stock";
+import { Chip } from "./ui";
 
 type Cat = { id: number; name: string; path: string };
 type Img = { key: string; alt: string };
@@ -70,11 +71,11 @@ export function ProductPreview(p: P) {
   const out = s?.stock === "Available on Request";
   const warnings = s ? [
     !s.name && "No product name yet",
-    !s.images.length && "No photo — customers see a blank box",
-    s.images.some((i) => !i.alt.trim()) && "A photo has no “What it shows” text (Google/screen readers)",
-    !s.price && "No price — shows “Ask for price”",
-    !s.cats.length && "No category ticked — hard for customers to find",
-    !s.live && "“Show on the website” is unticked — saved hidden, customers cannot see it",
+    !s.images.length && "No photo. Customers see an empty box",
+    s.images.some((i) => !i.alt.trim()) && "A photo has no “What it shows” text",
+    !s.price && "No price. The shop shows “Ask for price”",
+    !s.cats.length && "No category chosen, so it is hard to find",
+    !s.live && "“Show it on the website” is off, so customers cannot see it",
     !strip(s.description) && "No full description yet",
   ].filter(Boolean) as string[] : [];
   const img = s?.images[Math.min(main, Math.max(0, s.images.length - 1))];
@@ -82,13 +83,13 @@ export function ProductPreview(p: P) {
 
   const buyBox = s && <div className="grid gap-3 rounded-2xl border border-line p-4">
     {s.price && split ? <div><p className="text-2xl font-bold tabular-nums">{aed(s.price)} <span className="text-sm font-medium text-mut">{s.vatBps <= 0 ? "No VAT" : s.vatIn ? `VAT ${pct(s.vatBps)}% included` : `+ VAT ${pct(s.vatBps)}%`}</span></p>
-      <p className="text-sm text-mut tabular-nums">{incl} · {aed(split.netFils)} before VAT</p>
+      <p className="text-sm text-mut tabular-nums">{incl}, {aed(split.netFils)} before VAT</p>
       {s.was && s.was > s.price && <p className="text-sm text-mut">Was <s className="tabular-nums">{aed(s.was)}</s></p>}</div>
       : <p className="text-2xl font-bold">Ask for price</p>}
     <p className={`flex items-center gap-1.5 font-medium ${out ? "text-warn" : "text-green"}`}><CheckCircle2 size={18} aria-hidden />{s.stock}</p>
     <button type="button" disabled className="btn btn-red w-full opacity-80"><ShoppingCart size={18} aria-hidden />{out ? "Request Availability" : s.price ? "Add to Cart" : "Get a Quote"}</button>
     <button type="button" disabled className="btn btn-soft w-full opacity-80">Get a Quote</button>
-    <p className="text-center text-xs text-mut">Preview only — buttons do nothing here</p>
+    <p className="text-center text-xs text-mut">This is only a preview</p>
   </div>;
 
   const page = s && <div className={tab === "phone" ? "mx-auto w-[375px] max-w-full" : ""}>
@@ -99,10 +100,10 @@ export function ProductPreview(p: P) {
           {img ? <img src={imageUrl(img.key, 640)} alt={img.alt || s.name} className="max-h-full object-contain mix-blend-multiply" /> : <span className="grid place-items-center gap-2 text-mut"><ImagePlus size={36} aria-hidden />No photo yet</span>}
         </div>
         {s.images.length > 1 && <div className="mt-2 flex flex-wrap gap-2">{s.images.map((i, n) => <button key={i.key} type="button" aria-label={`Photo ${n + 1}${n === 0 ? " (main)" : ""}`} aria-pressed={n === main} onClick={() => setMain(n)} className={`size-16 rounded-xl bg-soft p-1 ring-2 ${n === main ? "ring-red" : "ring-transparent"}`}><img src={imageUrl(i.key, 320)} alt="" className="size-full object-contain mix-blend-multiply" /></button>)}</div>}
-        {img && <p className="mt-2 text-xs text-mut">Photo text: “{img.alt || "— empty —"}”{main === 0 && s.images.length > 1 ? " · main photo" : ""}</p>}
+        {img && <p className="mt-2 text-xs text-mut">Photo text: {img.alt || "empty"}{main === 0 && s.images.length > 1 ? ", main photo" : ""}</p>}
       </div>
       <div className="grid content-start gap-3">
-        {s.brand && <p className="text-xs font-semibold tracking-wide text-mut uppercase">{s.brand}</p>}
+        {s.brand && <p className="text-sm text-mut">{s.brand}</p>}
         <h3 className="text-2xl font-bold tracking-tight">{s.name || "Product name"}</h3>
         <div className="flex flex-wrap gap-1.5 text-sm">
           {crumb && <span className="rounded-full bg-soft px-2.5 py-1">{crumb.name}</span>}
@@ -124,7 +125,7 @@ export function ProductPreview(p: P) {
   const card = s && <div className="grid gap-5 sm:grid-cols-[260px_1fr]">
     <div className="rounded-2xl border border-line bg-white p-3 shadow-sm">
       <div className="grid aspect-square place-items-center rounded-xl bg-soft p-3">{s.images[0] ? <img src={imageUrl(s.images[0].key, 320)} alt={s.images[0].alt || s.name} className="max-h-full object-contain mix-blend-multiply" /> : <ImagePlus className="text-mut" aria-hidden />}</div>
-      {s.brand && <p className="mt-2.5 text-xs font-semibold tracking-wide text-mut uppercase">{s.brand}</p>}
+      {s.brand && <p className="mt-2.5 text-sm text-mut">{s.brand}</p>}
       <p className="line-clamp-2 min-h-[2.6em] font-medium">{s.name || "Product name"}</p>
       {s.sku && <p className="text-sm text-mut">Model: {s.sku}</p>}
       {s.price ? <><p className="mt-1 text-lg font-bold tabular-nums">{aed(s.price)}</p><p className="text-sm text-mut tabular-nums">{incl}</p></> : <p className="mt-1 text-lg font-bold">Ask for price</p>}
@@ -134,7 +135,7 @@ export function ProductPreview(p: P) {
     <div>
       <h4 className="font-semibold">Compare row</h4>
       <table className="mt-2 w-full text-sm"><tbody>
-        {[["Brand", s.brand || "—"], ["Model / SKU", s.sku || "—"], ["Category", crumb?.name ?? "—"], ["Price", s.price ? `${aed(s.price)} · ${incl}` : "Ask for price"], ["Availability", s.stock]].map(([k, val]) =>
+        {[["Brand", s.brand || "None"], ["Part number", s.sku || "None"], ["Category", crumb?.name ?? "None"], ["Price", s.price ? `${aed(s.price)}, ${incl}` : "Ask for price"], ["Availability", s.stock]].map(([k, val]) =>
           <tr key={k} className="border-b border-line"><th className="py-1.5 pr-3 text-left font-medium text-mut">{k}</th><td className="py-1.5">{val}</td></tr>)}
       </tbody></table>
       <p className="mt-3 text-sm text-mut">This is how it looks in category grids, search shelves and the compare table.</p>
@@ -142,16 +143,15 @@ export function ProductPreview(p: P) {
   </div>;
 
   return <>
-    <button ref={btn} type="button" onClick={() => { setOpen((o) => !o); setMain(0); }} aria-expanded={open} className="btn btn-soft pointer-events-auto max-lg:shadow-[0_12px_30px_-10px_rgb(15_16_19/.5)]"><Eye size={18} aria-hidden />Preview</button>
+    <button ref={btn} type="button" onClick={() => { setOpen((o) => !o); setMain(0); }} aria-expanded={open} className="btn btn-soft"><Eye size={18} aria-hidden />Preview</button>
     {open && s && <aside aria-label="Customer preview" className="fixed inset-y-0 right-0 z-50 flex w-[min(46rem,100vw)] flex-col bg-white shadow-[-18px_0_50px_-18px_rgb(15_16_19/.45)]">
       <div className="flex flex-wrap items-center gap-2 border-b border-line p-3.5">
-        <p className="mr-1 font-semibold">Customer preview</p>
-        <span className={`rounded-full px-2.5 py-0.5 text-sm font-medium ${s.live ? "bg-soft text-green" : "bg-warnt text-warn"}`}>{s.live ? "Will show on website" : "Hidden — not on website"}</span>
-        <span className="text-sm text-mut">updates as you type</span>
+        <p className="mr-1 text-lg font-semibold">What customers see</p>
+        {!s.live && <Chip t="Hidden from customers" k="a" />}
         <div className="ml-auto flex gap-1" role="tablist" aria-label="Preview type">
           {([["page", Monitor, "Product page"], ["phone", Smartphone, "Phone"], ["card", Square, "Card"]] as const).map(([t, I, l]) =>
-            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`btn !min-h-10 !px-3 ${tab === t ? "btn-red" : "btn-soft"}`}><I size={16} aria-hidden />{l}</button>)}
-          <button type="button" aria-label="Close preview" onClick={() => setOpen(false)} className="grid size-10 place-items-center rounded-full bg-soft hover:bg-[#e7e9ed]"><X size={18} aria-hidden /></button>
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`btn !min-h-10 !px-3 ${tab === t ? "btn-tint" : "btn-soft"}`}><I size={16} aria-hidden />{l}</button>)}
+          <button type="button" aria-label="Close preview" onClick={() => setOpen(false)} className="grid size-10 place-items-center rounded-lg bg-soft hover:bg-grey"><X size={18} aria-hidden /></button>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 lg:p-5">
@@ -160,7 +160,7 @@ export function ProductPreview(p: P) {
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line p-3.5">
         <p className="text-sm text-mut">Cost and profit are never shown to customers.</p>
-        {p.slug && s.live && <a href={`/product/${p.slug}/`} target="_blank" rel="noopener" className="btn btn-soft ml-auto"><Eye size={17} aria-hidden />View product on site</a>}
+        {p.slug && s.live && <a href={`/product/${p.slug}/`} target="_blank" rel="noopener" className="btn btn-soft ml-auto"><Eye size={17} aria-hidden />See it in the shop</a>}
         <button type="button" onClick={() => setOpen(false)} className={`btn btn-red ${p.slug && s.live ? "" : "ml-auto"}`}>Back to editing</button>
       </div>
     </aside>}

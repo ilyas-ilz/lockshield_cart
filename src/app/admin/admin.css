@@ -1,0 +1,108 @@
+/* The staff side of the shop. Loaded only there.
+   Colours follow safety signs, which everyone here knows by heart: red = late or stopped, yellow = waiting,
+   blue = to do, green = done. Every sign also has its own shape, so colour is never the only hint. */
+.adm {
+  --color-ink: #15181c; --color-mut: #535a64; --color-line: #d9dde2; --color-soft: #f0f2f4; --color-field: #9aa1ac;
+  --color-green: #00613d; --color-greent: #dcf2e6; --color-warn: #6d4700; --color-warnt: #fff0c4; --color-blue: #0b4f94; --color-bluet: #e0edf9; --color-bad: #b00d18; --color-redt: #fde6e4;
+  --radius-card: .625rem; --radius-3xl: .75rem; --radius-2xl: .625rem; --radius-xl: .5rem;
+  background: #e9ecef; min-height: 100dvh;
+}
+.adm .btn { border-radius: .5rem; min-height: 2.75rem; padding-inline: 1rem; font-weight: 600; }
+.adm .btn-soft, .adm .btn-white { background: #fff; box-shadow: inset 0 0 0 1px var(--color-field); }
+.adm .btn-soft:hover, .adm .btn-white:hover { background: var(--color-soft); }
+.adm .btn-tint { background: var(--color-ink); color: #fff; }
+.adm .btn-tint:hover { background: #2c323a; }
+.adm .input, .adm .modern-select-button { border-radius: .5rem; border-color: var(--color-field); }
+.adm .check { border-radius: .375rem; }
+@media (min-width: 1024px) { .adm .input { min-height: 2.75rem; } }
+/* Menu */
+.nav-item { color: #333941; transition: background-color .15s; }
+.nav-item:hover { background: var(--color-soft); }
+.nav-item.nav-on { background: var(--color-redt); color: var(--color-deep); box-shadow: inset 3px 0 0 var(--color-red); }
+.search-box { display: flex; align-items: center; gap: .625rem; padding-inline: .875rem; border: 1px solid var(--color-field); border-radius: .5rem; background: #fff; }
+.search-box:focus-within { border-color: var(--color-red); outline: 3px solid rgb(211 19 31 / .2); }
+.search-box input { height: 2.625rem; min-width: 0; flex: 1; background: transparent; outline: none; }
+/* Section tabs: the open one joins the page below it. */
+.where { display: flex; gap: .25rem; margin: -.25rem -.75rem 1rem; padding-inline: .75rem; overflow-x: auto; border-bottom: 1px solid #c9ced5; }
+.where a { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding-inline: .75rem; white-space: nowrap; font-weight: 500; color: var(--color-mut); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.where a:hover { color: var(--color-ink); } .where a[aria-current] { color: var(--color-ink); font-weight: 600; border-color: var(--color-red); }
+@media (min-width: 1024px) { .where { margin-inline: 0; padding-inline: 0; } .where a:first-child { padding-left: 0; } }
+/* A safety sign in front of a state */
+.sign { display: inline-block; flex: none; width: .75em; height: .75em; background: #8a919c; }
+.sign-n { height: .22em; border-radius: 1em; } .sign-g { background: #00794a; border-radius: .12em; } .sign-b { background: #0b63b8; border-radius: 1em; }
+.sign-a { background: #e09a00; clip-path: polygon(50% 0, 100% 95%, 0 95%); width: .88em; height: .82em; } .sign-r { background: #cc1420; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); width: .85em; height: .85em; }
+/* The sale line: one sale from the first question to the money */
+.line-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.line-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: .4rem; min-width: 0; padding: .875rem .25rem .75rem; text-align: center; line-height: 1.25; }
+.line-step::before { content: ""; position: absolute; top: calc(.875rem + var(--dot, 1.625rem) / 2 - 1.5px); right: 50%; width: 100%; height: 3px; background: #ccd1d8; }
+li:first-child > .line-step::before { display: none; } .line-step.is-done::before, .line-step.is-now::before { background: #00794a; }
+.line-dot { position: relative; z-index: 1; display: grid; place-items: center; width: var(--dot, 1.625rem); height: var(--dot, 1.625rem); border-radius: 99px; background: #fff; border: 3px solid #b4bac3; color: #fff; box-shadow: 0 0 0 4px #fff; }
+.is-done .line-dot { background: #00794a; border-color: #00794a; } .is-now .line-dot { background: #0b63b8; border-color: #0b63b8; } .is-stop .line-dot { background: #535a64; border-color: #535a64; }
+.line-step.is-here { background: linear-gradient(#fff, #fff), var(--color-soft); } .line-step.is-here .line-name { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: .4rem; text-decoration-color: var(--color-red); }
+a.line-step:hover .line-name { text-decoration: underline; text-underline-offset: .4rem; }
+/* The same line on Home, with today's work on it */
+.jobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 1023px) { .jobs > :last-child:nth-child(odd) { grid-column: 1 / -1; } }
+.job { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .125rem .75rem; padding: .75rem .875rem; min-width: 0; line-height: 1.25; border-top: 1px solid var(--color-line); }
+.job:nth-child(-n+2) { border-top: 0; } .job:nth-child(even) { border-left: 1px solid var(--color-line); } .job:hover { background: #f7f8f9; }
+.job-n { grid-row: span 2; display: grid; place-items: center; min-width: 2.75rem; height: 2.75rem; padding-inline: .5rem; border-radius: 99px; font-size: 1.1875rem; font-weight: 700; color: #fff; background: #0b63b8; }
+.job-r .job-n { background: #cc1420; } .job-a .job-n { background: #ffc533; color: #2b1d00; } .job-g .job-n { background: #00794a; }
+@media (min-width: 1024px) {
+  .jobs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .job { display: flex; flex-direction: column; justify-content: flex-start; gap: .4rem; padding: 1.125rem .5rem 1rem; text-align: center; border: 0 !important; }
+  .job::before { content: ""; position: absolute; top: calc(1.125rem + 1.5rem - 1.5px); right: 50%; width: 100%; height: 3px; background: #ccd1d8; } .job:first-child::before { display: none; }
+  .job-n { position: relative; z-index: 1; min-width: 3rem; height: 3rem; font-size: 1.375rem; box-shadow: 0 0 0 5px #fff; }
+}
+/* What to do next on a record */
+.next { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem 1rem; padding: .75rem 1rem; border-top: 1px solid var(--color-line); background: var(--color-bluet); }
+.next-a { background: var(--color-warnt); } .next-g { background: var(--color-greent); } .next-r { background: var(--color-redt); } .next-n { background: var(--color-soft); }
+/* A record is one sheet with two columns, so no part floats and nothing is left empty between parts. */
+.two { display: flex; flex-direction: column; gap: .75rem; } .two > div { display: contents; } .stack { display: flex; flex-direction: column; gap: .75rem; } .foot { padding-block: .25rem; }
+@media (min-width: 1280px) {
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: 0; background: #fff; border: 1px solid var(--color-line); border-radius: var(--radius-card); }
+  .two > div { display: block; min-width: 0; } .two > div + div { border-left: 1px solid var(--color-line); }
+  .two .pnl { border: 0; border-radius: 0; background: transparent; } .two .stack { display: block; } .two .foot { padding: .875rem 1rem; }
+  .two > div > * + *, .two .stack > fieldset > .pnl ~ * { border-top: 1px solid var(--color-line) !important; }
+}
+/* Figures and charts share one sheet too: cells meet at a line, and the last one fills its row. */
+.cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--color-line); border: 1px solid var(--color-line); border-radius: var(--radius-card); overflow: hidden; } .cells > * { background: #fff; min-width: 0; }
+.cells > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (min-width: 1024px) { .cells { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } .cells > :last-child:nth-child(odd) { grid-column: auto; } }
+.mosaic { display: grid; gap: 1px; background: var(--color-line); border: 1px solid var(--color-line); border-radius: var(--radius-card); overflow: hidden; } .mosaic > * { background: #fff; min-width: 0; } .mosaic > .pnl, .mosaic > .col > .pnl { border: 0; border-radius: 0; } .mosaic > .col > .pnl + .pnl { border-top: 1px solid var(--color-line); }
+@media (min-width: 1280px) { .mosaic { grid-template-columns: repeat(3, minmax(0, 1fr)); } .span-2 { grid-column: span 2; } .span-3 { grid-column: 1 / -1; } }
+/* The board: every stage is a column of one sheet. On a phone, swipe from stage to stage. */
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(14rem, 1fr); gap: 1px; margin-inline: -.75rem; overflow-x: auto; scroll-snap-type: x proximity; background: var(--color-line); border-block: 1px solid var(--color-line); }
+.board > section { min-width: 0; scroll-snap-align: start; background: #fff; } .board a.row::after { content: ""; position: absolute; inset: 0; } .board li :is(a, button):not(.row) { position: relative; z-index: 1; }
+@media (max-width: 767px) { .board { grid-auto-columns: 82%; } }
+@media (min-width: 1024px) { .board { margin-inline: 0; border-inline: 1px solid var(--color-line); border-radius: var(--radius-card); } }
+/* One chat: the talk in the middle, everything about the customer beside it, all on one sheet. */
+.chat { display: flex; flex-direction: column; gap: .75rem; } .chat > * { min-width: 0; background: #fff; } .chat-main { display: flex; flex-direction: column; height: calc(100dvh - 8.5rem); min-height: 26rem; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-card); } .chat-foot { max-height: 60%; overflow-y: auto; border-top: 1px solid var(--color-line); padding: .75rem .875rem max(.875rem, env(safe-area-inset-bottom)); }
+.chat-side { display: flex; flex-direction: column; gap: .75rem; background: transparent !important; }
+@media (min-width: 1024px) {
+  .chat { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 0; height: calc(100dvh - 6.5rem); border: 1px solid var(--color-line); border-radius: var(--radius-card); overflow: hidden; background: #fff; } .chat-main { height: auto; min-height: 0; border: 0; border-radius: 0; } .chat-side { display: block; overflow-y: auto; border-left: 1px solid var(--color-line); background: #fff !important; } .chat-side .pnl { border: 0; border-radius: 0; } .chat-side > * + * { border-top: 1px solid var(--color-line) !important; }
+}
+@media (min-width: 1536px) { .chat { grid-template-columns: 16rem minmax(0, 1fr) 22rem; } }
+/* A part that is rarely needed: closed, with its present value in the title */
+.fold > summary { display: flex; align-items: center; gap: .75rem; min-height: 3.25rem; padding: .5rem 1rem; } .fold > summary:hover { background: #f7f8f9; }
+.fold > summary .chev { flex: none; margin-left: auto; color: var(--color-mut); transition: transform .18s; } .fold[open] > summary .chev { transform: rotate(180deg); }
+.fold[open] > summary { border-bottom: 1px solid var(--color-line); }
+/* Closed parts under each other on one sheet, like the settings of a phone */
+.folds { border: 1px solid var(--color-line); border-radius: var(--radius-card); background: #fff; } .folds > * { border: 0 !important; border-radius: 0 !important; } .folds > * + * { border-top: 1px solid var(--color-line) !important; } .folds > :first-child, .folds > :first-child > summary { border-radius: var(--radius-card) var(--radius-card) 0 0 !important; } .folds > :last-child { border-radius: 0 0 var(--radius-card) var(--radius-card) !important; }
+/* The save button of a long form stays in sight. */
+.savebar { position: sticky; bottom: 5.75rem; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; margin-top: .75rem; padding: .625rem .75rem; background: #fff; border: 1px solid var(--color-field); border-radius: var(--radius-card); }
+@media (min-width: 1024px) { .savebar { bottom: 0; padding: .75rem 1rem; } }
+/* Lists: rows on a computer, short cards on a phone. The whole row opens the record; buttons inside it stay on top. */
+.at { width: 100%; border-collapse: collapse; font-size: .9375rem; }
+.at th { text-align: left; font-size: .8125rem; font-weight: 600; color: var(--color-mut); background: var(--color-soft); padding: .5rem .75rem; white-space: nowrap; }
+.at td { padding: .5rem .75rem; height: 3.25rem; border-top: 1px solid var(--color-line); vertical-align: middle; } .at :is(th, td):first-child { padding-left: 1rem; } .at :is(th, td):last-child { padding-right: 1rem; }
+.at .r { text-align: right; } .at .r :is(.wrap-r) { justify-content: flex-end; }
+.at tbody tr { position: relative; } .at a.row::after { content: ""; position: absolute; inset: 0; } .at td :is(a, button, select, summary, label, input):not(.row) { position: relative; z-index: 1; }
+.at tbody tr:has(a.row):hover, .at tbody tr:has(a.row):focus-within { background: #f5f7f8; }
+@media (max-width: 767px) {
+  .at thead { display: none; } .at, .at tbody { display: block; } .at tr { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .875rem; padding: .625rem .875rem; border-top: 1px solid var(--color-line); } .at tbody tr:first-child { border-top: 0; }
+  .at :is(td, td:first-child, td:last-child) { display: block; height: auto; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; } .at td { font-size: .875rem; } .at td.r { text-align: left; } .at td:first-child, .at td.w { flex: 1 0 100%; } .at td:first-child { font-size: 1rem; } .at td[data-l]:not(:first-child)::before { content: attr(data-l) " "; color: var(--color-mut); } .at td:empty, .at td:has(> .none) { display: none; }
+  .sided td:first-child { flex: 1 0 calc(100% - 7.5rem); max-width: calc(100% - 6.5rem); order: -2; } .sided td.side { order: -1; margin-left: auto; text-align: right; font-weight: 600; }
+  /* Lists with a box to tick: box, name and buttons share the first line. */
+  .at tr:has(> td:first-child > .check) > td:first-child { flex: 0 0 auto; } .at tr:has(> td:first-child > .check) > td:nth-child(2) { order: -2; flex: 1 1 calc(100% - 9rem); max-width: calc(100% - 9rem); font-size: 1rem; } .at tr:has(> td:first-child > .check) > td:nth-child(3) { margin-left: 2.125rem; }
+}
+@media (prefers-reduced-motion: reduce) { .fold > summary .chev, .nav-item { transition: none; } }
+@media print { .adm { background: #fff; } }

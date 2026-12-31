@@ -47,14 +47,14 @@ export async function pipelineTotals(f: LeadFilter, s: Staff) {
 export type Waiting = { key: string; name: string; text: string; since: Date; ownerId: string | null; href: string; chat: boolean; phone: string };
 /** Order numbers for lead rows, keyed by order id, so a checkout lead can link straight to its order. */
 export async function orderNos(rows: Pick<Lead, "orderId">[]): Promise<Record<string, string>> { const ids = [...new Map(rows.flatMap((r) => (r.orderId ? [[String(r.orderId), r.orderId] as const] : []))).values()]; if (!ids.length) return {}; const found = await col<any>("orders").find({ _id: { $in: ids } }, { projection: { no: 1 } }).toArray(); return Object.fromEntries(found.map((o) => [String(o._id), o.no as string])); }
-/** Waiting leads that belong on the waiting list: no waiting WhatsApp chat for the same
-    phone (conversations.phone is unique, so the lookup is one index probe per lead), and
+/** Waiting leads that belong on the waiting list: no waiting WhatsApp chat of the same
+    customer (indexed, so the lookup is one probe per lead), and
     not a priced checkout (the orders team owns those; a checkout still needing a price,
     or whose order cannot be found, stays so no genuine enquiry is hidden). Doing this in
     one pipeline replaces reading every waiting chat's phone into a giant $nin list. */
 const keptWaitingLeads = (own: Record<string, unknown>) => [
   { $match: { waitingSince: { $ne: null }, stage: { $ne: "Lost" }, ...own } },
-  { $lookup: { from: "conversations", let: { phone: "$phone" }, pipeline: [{ $match: { $expr: { $and: [{ $eq: ["$phone", "$$phone"] }, { $or: [{ $eq: [{ $type: "$waitingSince" }, "missing"] }, { $ne: ["$waitingSince", null] }] }] } } }, { $limit: 1 }, { $project: { _id: 1 } }], as: "_chat" } },
+  { $lookup: { from: "conversations", let: { customer: "$customerId" }, pipeline: [{ $match: { $expr: { $and: [{ $eq: ["$customerId", "$$customer"] }, { $or: [{ $eq: [{ $type: "$waitingSince" }, "missing"] }, { $ne: ["$waitingSince", null] }] }] } } }, { $limit: 1 }, { $project: { _id: 1 } }], as: "_chat" } },
   { $match: { _chat: { $eq: [] } } },
   { $lookup: { from: "orders", let: { orderId: "$orderId", source: "$source" }, pipeline: [{ $match: { $expr: { $and: [{ $eq: ["$_id", "$$orderId"] }, { $eq: ["$$source", "checkout"] }, { $ne: ["$totals.needsQuote", true] }] } } }, { $limit: 1 }, { $project: { _id: 1 } }], as: "_priced" } },
   { $match: { _priced: { $eq: [] } } },

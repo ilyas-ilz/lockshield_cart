@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronRight, Plus } from "lucide-react";
 import { breadcrumbLd, faqLd } from "@/server/seo";
 import type { Faq } from "@/server/types";

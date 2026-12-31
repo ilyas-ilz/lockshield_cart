@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Check, MessageCircle } from "lucide-react";
 import { Pic } from "@/components/ui/pic";

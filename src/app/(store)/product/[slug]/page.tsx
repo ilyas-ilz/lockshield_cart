@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Check, FileText, MessageCircle } from "lucide-react";
 import { Crumbs, Head } from "@/components/store/bits";
@@ -12,7 +12,7 @@ import { aed } from "@/core/money";
 import { breakdown, effectiveVat, vatNote, type Vat } from "@/core/pricing";
 import { imageUrl } from "@/core/media-url";
 import { shortGroup, splitSpecs } from "@/core/shelf";
-import { isAvailable, maxQty, stockLabel } from "@/core/stock";
+import { isAvailable, maxQty, showQty, stockLabel } from "@/core/stock";
 import type { Product } from "@/server/types";
 import { waLink } from "@/core/whatsapp-link";
 import { getBrand, getProduct, getProductTrail, getRelated, getSettings } from "@/server/cached";
@@ -40,7 +40,7 @@ export default async function ProductPage({ params }: P) {
         <div className="max-lg:order-last lg:mt-3"><h2 className="sr-only">Details</h2><div className="flex flex-wrap items-stretch gap-1.5"><dl className="contents">{rows.filter(([, v]) => v).map(([k, v]) => <div key={k} className="inline-flex min-h-11 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-full bg-soft px-3.5 py-1 text-sm"><dt className="text-mut">{k}</dt><dd className="font-medium break-words">{v}</dd></div>)}</dl><a href={sheet} data-wa="datasheet" target="_blank" rel="noopener" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-soft px-3.5 py-1.5 text-sm font-medium transition-colors hover:bg-grey"><FileText size={16} aria-hidden />Ask for the datasheet</a></div>
           {about.length > 0 && <div className="mt-4"><h2 className="mb-1 text-lg font-semibold">About this product</h2>{about.map((h, i) => <div key={i} className="prose mb-2.5 max-w-[68ch] leading-[1.6] [&_li]:my-0.5" dangerouslySetInnerHTML={{ __html: h }} />)}</div>}</div></div>
       <div className="flex flex-col gap-3 rounded-card bg-soft p-4 lg:sticky lg:top-4"><div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 max-lg:hidden"><Price p={p} vat={effectiveVat(p, s)} /><Stock label={label} on={isAvailable(p)} /></div>
-        {buy ? <BuyBox id={p._id} name={p.name} wa={wa} priceFils={p.priceFils!} {...effectiveVat(p, s)} maxQty={maxQty(p)} imgSrc={p.images[0] ? imageUrl(p.images[0].key, 320) : null}><Link href={quote} rel="nofollow" className="btn btn-white min-h-12 flex-1">Bulk price</Link><a href={wa} data-wa="product" target="_blank" rel="noopener" className="btn btn-white min-h-12 flex-1 max-lg:hidden"><MessageCircle size={19} aria-hidden className="text-wa" />WhatsApp</a></BuyBox>
+        {buy ? <BuyBox id={p._id} name={p.name} wa={wa} priceFils={p.priceFils!} {...effectiveVat(p, s)} maxQty={showQty(p, { showStockQty: s.showStockQtyDefault }) ? maxQty(p) : null} imgSrc={p.images[0] ? imageUrl(p.images[0].key, 320) : null}><Link href={quote} rel="nofollow" className="btn btn-white min-h-12 flex-1">Bulk price</Link><a href={wa} data-wa="product" target="_blank" rel="noopener" className="btn btn-white min-h-12 flex-1 max-lg:hidden"><MessageCircle size={19} aria-hidden className="text-wa" />WhatsApp</a></BuyBox>
           : <><div className="flex flex-col gap-2.5 max-lg:hidden"><Link href={quote} rel="nofollow" className="btn btn-red min-h-12"><FileText size={19} aria-hidden />Get a price</Link><a href={wa} data-wa="product" target="_blank" rel="noopener" className="btn btn-wa min-h-12"><MessageCircle size={19} aria-hidden />Ask on WhatsApp</a></div><div className="bar-float gap-2 lg:hidden"><a href={wa} data-wa="product" target="_blank" rel="noopener" className="btn btn-wa min-h-13 flex-1"><MessageCircle size={18} aria-hidden />WhatsApp</a><Link href={quote} rel="nofollow" className="btn btn-red min-h-13 flex-[1.4]">Get a price</Link></div></>}
         <ul className="flex flex-col gap-1.5 text-[.95rem] leading-snug">{s.productPoints.map((x) => <li key={x} className="flex items-start gap-2"><Check size={17} aria-hidden className="mt-0.5 shrink-0 text-green" />{x}</li>)}</ul></div></section>
     {more.length > 0 && <section className="wrap rise pt-5 lg:pt-6"><Head title="More like this" more={last ? "See all" : undefined} href={last ? `/product-category/${last.path}/` : undefined} /><Grid items={more} row /></section>}</main><JsonLd data={productLd(p, s)} /></>;

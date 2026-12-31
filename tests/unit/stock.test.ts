@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAvailable, lineDiff, lineQuantities, maxQty, movementKey, nextCycle, refillState, shouldMove, stockLabel, stockState } from "@/core/stock";
+import { isAvailable, lineDiff, lineQuantities, maxQty, movementKey, nextCycle, refillState, heldBy, stockLabel, stockState } from "@/core/stock";
 describe("stock labels", () => {
   it("legacy untracked keeps inStock behaviour", () => {
     expect(stockLabel({ inStock: true })).toBe("In Stock");
@@ -24,15 +24,14 @@ describe("stock labels", () => {
   });
 });
 describe("decrement idempotency", () => {
-  it("reserve once, release once, re-reserve after un-cancel", () => {
-    const keys: string[] = [];
-    expect(shouldMove(keys, "reserve", "o1", 7)).toBe(true);
-    keys.push(movementKey("reserve", "o1", 7, nextCycle(keys, "reserve", "o1", 7)));
-    expect(shouldMove(keys, "reserve", "o1", 7)).toBe(false); // retry/confirm/deliver: no double decrement
-    expect(shouldMove(keys, "release", "o1", 7)).toBe(true);
-    keys.push(movementKey("release", "o1", 7, nextCycle(keys, "release", "o1", 7)));
-    expect(shouldMove(keys, "release", "o1", 7)).toBe(false); // cancel twice: restock once
-    expect(shouldMove(keys, "reserve", "o1", 7)).toBe(true); // un-cancel re-reserves, new cycle key
+  it("counts what an order still holds, whatever moved it", () => {
+    const rows = [{ productId: 7, delta: -3 }]; expect(heldBy(rows).get(7)).toBe(3);
+    rows.push({ productId: 8, delta: -2 }, { productId: 7, delta: 1 }); /* product added by an edit, another one reduced */
+    expect([...heldBy(rows)]).toEqual([[7, 2], [8, 2]]);
+    rows.push({ productId: 7, delta: 2 }, { productId: 8, delta: 2 }); expect([...heldBy(rows).values()]).toEqual([0, 0]);
+  });
+  it("numbers each cycle", () => {
+    const keys = [movementKey("reserve", "o1", 7, 0), movementKey("release", "o1", 7, 0)];
     expect(movementKey("reserve", "o1", 7, nextCycle(keys, "reserve", "o1", 7))).toBe("reserve:o1:7:1");
   });
   it("aggregates lines and diffs edits", () => {

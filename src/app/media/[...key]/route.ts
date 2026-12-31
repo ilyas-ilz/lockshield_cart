@@ -1,10 +1,14 @@
 import { getObject, SAFE_KEY } from "@/server/media";
+import { calm } from "@/server/rate-limit";
 import { env } from "@/env";
+/** Exactly the names our own pictures get. Anything else is refused before storage is asked, so nobody can go looking for other files. */
+const PICTURE = /^public\/img\/[a-z0-9-]{8,80}-(320|640|1200)\.webp$/;
+const gone = () => new Response("Not found", { status: 404, headers: { "Cache-Control": "public, max-age=60", "CDN-Cache-Control": "public, max-age=300" } });
 /** Serves public pictures from local storage, or points to the R2 address when one is set. */
 export async function GET(_: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const key = (await params).key.join("/").replace(/\/$/, "");
-  if (!SAFE_KEY.test(key) || !key.startsWith("public/")) return new Response("Not found", { status: 404 });
+  if (!SAFE_KEY.test(key) || !PICTURE.test(key)) return gone();
   if (env.MEDIA_BASE_URL.startsWith("https://")) return Response.redirect(`${env.MEDIA_BASE_URL}/${key}`, 308);
-  const f = await getObject(key);
-  return f ? new Response(new Uint8Array(f), { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=31536000, immutable" } }) : new Response("Not found", { status: 404 });
+  const f = await getObject(key); if (!f) return (await calm("media")) ? gone() : new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });
+  return new Response(new Uint8Array(f), { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=31536000, immutable", "CDN-Cache-Control": "public, max-age=31536000, immutable" } });
 }

@@ -1,10 +1,10 @@
 "use client";
-import Script from "next/script";
 import { Check, FileUp, MessageCircle, X } from "lucide-react";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { EMIRATES } from "@/core/crm";
 import { sendEnquiry, startUpload } from "@/server/actions/enquiry";
 import { Field } from "./field";
+import { HumanCheck } from "./human-check";
 import { visitFrom } from "./track";
 /** Phone photos are often over 5 MB. This makes them quick to send on mobile data. */
 async function smaller(f: File): Promise<File> {
@@ -28,7 +28,7 @@ export function EnquiryForm({ kind, siteKey }: { kind: "quote" | "message" | "se
     {kind === "quote" && <><div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void choose(e.dataTransfer.files[0]); }} className="relative rounded-card border-2 border-dashed border-ink bg-amber/25 p-5"><input ref={pick} id="boq" type="file" accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp,.heic,image/*" onChange={(e) => void choose(e.target.files?.[0])} className="peer sr-only" /><label htmlFor="boq" className="flex min-h-14 cursor-pointer items-center gap-4 font-medium peer-focus-visible:outline-3 peer-focus-visible:outline-[#1d4f91]"><span className="grid size-13 shrink-0 place-items-center rounded-full bg-red text-white">{file?.ticket ? <Check className="bounce" aria-hidden /> : <FileUp aria-hidden />}</span><span className="min-w-0"><span className="block text-lg leading-tight">{file ? file.name : <><span className="lg:hidden">Take a photo or choose a file</span><span className="max-lg:hidden">Drop your BOQ here or choose a file</span></>}</span><span className="text-sm font-normal" role="status">{waiting ? "Uploading" : file?.ticket ? "File added" : "PDF, Excel, CSV or photo, up to 15 MB"}</span></span></label>{file && !waiting && <button type="button" onClick={() => { setFile(null); if (pick.current) pick.current.value = ""; }} aria-label="Remove file" className="absolute top-2 right-2 grid size-11 place-items-center rounded-full"><X size={18} aria-hidden /></button>}{file?.error && <p role="alert" className="mt-2 font-medium text-bad">{file.error}</p>}</div></>}
     <Field area name="message" label={kind === "quote" ? "Or write what you need" : kind === "service" ? "What do you have?" : "Your message"} placeholder={kind === "quote" ? "Example: 20 smoke detectors, 4 call points" : kind === "service" ? "Example: 12 powder units, 6 kg" : undefined} defaultValue={about ? `I need a price for: ${about}` : undefined} error={F.message} />
     <div className="grid gap-3.5 md:grid-cols-2"><Field name="name" label="Your name" autoComplete="name" error={F.name} /><Field name="phone" label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" placeholder="05X XXX XXXX" error={F.phone} />{kind !== "message" && <Field name="company" label="Company" optional autoComplete="organization" />}{kind === "service" ? <Field name="emirate" label="Emirate" optional options={EMIRATES} /> : <Field name="email" label="Email" type="email" optional autoComplete="email" error={F.email} className={kind === "message" ? "md:col-span-2" : undefined} />}</div>
-    {siteKey && <><Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" strategy="lazyOnload" /><div className="cf-turnstile" data-sitekey={siteKey} data-size="flexible" /></>}
+    <HumanCheck siteKey={siteKey} />
     <button disabled={busy || waiting} className="btn btn-red min-h-13 self-stretch text-base md:self-start md:px-8">{busy ? "Sending" : kind === "quote" ? "Get my price" : kind === "service" ? "Request a visit" : "Send message"}</button>
     <p className="text-sm text-mut">We use your details only to answer this request.</p></form>;
 }

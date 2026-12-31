@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { Check, ImageOff, Scale, X } from "lucide-react";
 import { useEffect, useState } from "react";

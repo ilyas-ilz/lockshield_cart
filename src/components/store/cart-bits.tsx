@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Check, MessageCircle, Minus, Plus, ShoppingCart } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { aed } from "@/core/money";

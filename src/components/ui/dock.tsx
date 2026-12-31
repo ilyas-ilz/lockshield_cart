@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import type { LucideIcon } from "lucide-react";
 export type DockItem = { label: string; icon: LucideIcon; href?: string; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; on: boolean; badge?: number; main?: boolean; target?: string };
 /** Floating phone menu. The highlight slides to the current item; `main` is the raised red action. */

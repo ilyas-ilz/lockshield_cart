@@ -53,7 +53,7 @@ const DEFS: SectionDef[] = [
   { type: "text", label: "Text", hint: "Headings, paragraphs, lists and links", fields: [t("title", "Heading", 120), { name: "html", label: "Text", kind: "html" }] },
   { type: "picture", label: "Picture and text", hint: "A photo beside a short text", fields: [t("title", "Heading", 90, true), area("text", "Text", 800), theme, image, t("label", "Button text", 30), href()] },
   { type: "contact", label: "Contact details", hint: "Phones, address and hours come from Settings", fields: [t("title", "Heading", 80, true)] },
-  { type: "form", label: "Enquiry form", hint: "Each entry becomes a lead", fields: [t("title", "Heading", 80, true), area("text", "Text", 300), { name: "kind", label: "Form", kind: "select", options: [{ value: "quote", label: "Quote request with file upload" }, { value: "message", label: "Short message" }, { value: "service", label: "Service booking" }] }] },
+  { type: "form", label: "Enquiry form", hint: "Each entry becomes an enquiry", fields: [t("title", "Heading", 80, true), area("text", "Text", 300), { name: "kind", label: "Form", kind: "select", options: [{ value: "quote", label: "Quote request with file upload" }, { value: "message", label: "Short message" }, { value: "service", label: "Service booking" }] }] },
 ];
 export const SECTIONS: Record<string, SectionDef> = Object.fromEntries(DEFS.map((d) => [d.type, d]));
 const schemas = Object.fromEntries(DEFS.map((d) => [d.type, objectOf(d.fields)]));

@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { twoFactor } from "better-auth/plugins/two-factor";
 import { ObjectId } from "mongodb";
 import { randomInt } from "node:crypto";
 import { env } from "@/env";
@@ -16,7 +17,8 @@ export const auth = betterAuth({
   session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 12 }, rateLimit: { enabled: true, storage: "database" },
   user: { additionalFields: { roles: { type: "string[]", required: false, input: false }, active: { type: "boolean", required: false, input: false }, off: { type: "boolean", required: false, input: false }, mustChange: { type: "boolean", required: false, input: false } } },
   databaseHooks: { session: { create: { before: async (s) => { const u = await col<any>("user").findOne({ _id: userId(s.userId) }); if (!u || u.active === false) throw new APIError("FORBIDDEN", { message: "This account is switched off" }); return { data: s }; } } } },
-  plugins: [nextCookies()],
+  /* Optional second step: a code from an app on the person's phone. Secrets and spare codes are stored encrypted; ten wrong codes lock the step for 15 minutes. */
+  plugins: [twoFactor({ issuer: "Lock Shield Cart" }), nextCookies()],
 });
 /** Easy to read out on the phone: no 0, O, 1, l or I. */
 export const newPassword = () => Array.from({ length: 14 }, () => "abcdefghjkmnpqrstuvwxyzACDEFGHJKMNPQRTUVWXY2345679"[randomInt(50)]).join("");
@@ -28,4 +30,14 @@ export async function createStaff(i: { name: string; email: string; roles: Role[
   return { id: u.id, password };
 }
 export async function resetPassword(id: string) { const ctx = await auth.$context, password = newPassword(); await ctx.internalAdapter.updatePassword(id, await ctx.password.hash(password)); await col<any>("user").updateOne({ _id: userId(id) }, { $set: { mustChange: true } }); await endSessions(id); return password; }
-export const endSessions = (id: string) => col<any>("session").deleteMany({ userId: { $in: [id, userId(id)] } });
+const mine = (id: string) => ({ $in: [id, userId(id)] });
+/** Signs a person out everywhere, and forgets the devices that could skip the phone code. */
+export async function endSessions(id: string) { await Promise.all([col<any>("session").deleteMany({ userId: mine(id) }), forgetDevices(id)]); }
+const forgetDevices = (id: string) => col<any>("verification").deleteMany({ value: mine(id), identifier: /^trust-device-/ });
+export type Device = { id: string; agent: string; at: Date; here: boolean };
+export const devices = async (id: string, token: string): Promise<Device[]> => (await col<any>("session").find({ userId: mine(id), expiresAt: { $gt: new Date() } }, { projection: { userAgent: 1, updatedAt: 1, token: 1 } }).sort({ updatedAt: -1 }).limit(20).toArray()).map((x) => ({ id: String(x._id), agent: String(x.userAgent ?? ""), at: x.updatedAt, here: x.token === token }));
+/** Keeps only the device in the person's hand. */
+export async function endOtherSessions(id: string, token: string) { const [r] = await Promise.all([col<any>("session").deleteMany({ userId: mine(id), token: { $ne: token } }), forgetDevices(id)]); return r.deletedCount; }
+export const hasTwoStep = async (id: string) => !!(await col<any>("user").findOne({ _id: userId(id) }, { projection: { twoFactorEnabled: 1 } }))?.twoFactorEnabled;
+/** For a colleague who lost their phone and their spare codes. */
+export async function dropTwoStep(id: string) { await col<any>("user").updateOne({ _id: userId(id) }, { $set: { twoFactorEnabled: false } }); await col<any>("twoFactor").deleteMany({ userId: mine(id) }); await endSessions(id); }

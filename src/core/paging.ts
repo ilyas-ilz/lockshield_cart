@@ -36,3 +36,5 @@ export function pageList(page: number, pages: number): (number | null)[] {
   const keep = [...new Set([1, page - 1, page, page + 1, pages])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
   return keep.flatMap((n, i) => (i && n - keep[i - 1]! > 1 ? (n - keep[i - 1]! === 2 ? [n - 1, n] : [null, n]) : [n]));
 }
+/** Search parameters with one value each: `?q=a&q=b` counts as `q=a`. */
+export const one = (p: Record<string, string | string[] | undefined>) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])) as Record<string, string | undefined>;

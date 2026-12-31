@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/link";
 import { MessageCircle, Phone } from "lucide-react";
 import { getGroups, getSettings } from "@/server/cached";
 import { showPhone, waLink } from "@/core/whatsapp-link";

@@ -32,30 +32,30 @@ export function CategoryPicker({ cats, selected: initial }: { cats: PickerCat[];
   return <div className="grid gap-2">
     {[...sel].map((id) => <input key={id} type="hidden" name="cat" value={id} />)}
     <div className="flex items-center justify-between gap-2">
-      <span className="text-sm font-medium" aria-live="polite">{sel.size} selected</span>
-      {sel.size > 0 && <button type="button" onClick={() => setSel(new Set())} className="min-h-9 rounded-full px-2.5 text-sm font-medium text-red hover:bg-redt">Clear all</button>}
+      <span className="text-sm font-medium" aria-live="polite">{sel.size ? `${sel.size} chosen` : "Choose at least one, so customers find it"}</span>
+      {sel.size > 0 && <button type="button" onClick={() => setSel(new Set())} className="min-h-9 rounded-lg px-2.5 text-[.9375rem] font-semibold text-blue hover:underline">Clear all</button>}
     </div>
-    {chips.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected categories">{chips.map((c) => <li key={c.id}><button type="button" onClick={() => toggle(c.id, false)} aria-label={`Remove ${c.name}`} title={c.path} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-redt px-2.5 py-1 text-sm font-medium text-deep transition-colors hover:bg-grey">{c.name}<X size={14} aria-hidden /></button></li>)}</ul>}
+    {chips.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="Selected categories">{chips.map((c) => <li key={c.id}><button type="button" onClick={() => toggle(c.id, false)} aria-label={`Remove ${c.name}`} title={c.path} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-field bg-white px-2.5 py-1 text-[.9375rem] font-medium hover:bg-soft">{c.name}<X size={14} aria-hidden /></button></li>)}</ul>}
     <label className="relative block">
       <span className="sr-only">Search categories</span>
       <Search size={17} aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-mut" />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search categories…" autoComplete="off" className="input w-full !pl-9" />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a category" autoComplete="off" className="input w-full !pl-9" />
     </label>
-    <div ref={listRef} role="group" aria-label="Categories" onKeyDown={onKey} className="max-h-64 overflow-y-auto rounded-2xl bg-soft p-1.5">
+    <div ref={listRef} role="group" aria-label="Categories" onKeyDown={onKey} className="max-h-72 overflow-y-auto rounded-lg border border-line p-1.5">
       {rows.length === 0 && <p className="px-2.5 py-3 text-sm text-mut">No category matches “{q}”.</p>}
       {rows.map(({ c, depth }) => { const st = state(c.id), hasKids = (kids.get(c.id) ?? []).length > 0, expanded = !!match || open.has(c.id);
-        return <div key={c.id} className={`flex min-h-9 items-center gap-1 rounded-xl pr-2 transition-colors hover:bg-white ${st === "all" ? "bg-white" : ""}`} style={{ paddingLeft: `${depth * 18 + 4}px` }}>
+        return <div key={c.id} className={`flex min-h-9 items-center gap-1 rounded-lg pr-2 hover:bg-soft`} style={{ paddingLeft: `${depth * 18 + 4}px` }}>
           {hasKids
-            ? <button type="button" aria-expanded={expanded} aria-label={`${expanded ? "Collapse" : "Expand"} ${c.name}`} onClick={() => setOpen((prev) => { const n = new Set(prev); n.has(c.id) ? n.delete(c.id) : n.add(c.id); return n; })} className="grid size-8 shrink-0 place-items-center rounded-full text-mut hover:bg-soft hover:text-ink">{expanded ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}</button>
+            ? <button type="button" aria-expanded={expanded} aria-label={`${expanded ? "Collapse" : "Expand"} ${c.name}`} onClick={() => setOpen((prev) => { const n = new Set(prev); n.has(c.id) ? n.delete(c.id) : n.add(c.id); return n; })} className="grid size-8 shrink-0 place-items-center rounded-lg text-mut hover:bg-grey hover:text-ink">{expanded ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}</button>
             : <span className="size-8 shrink-0" aria-hidden />}
           <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1">
             <input type="checkbox" className="check shrink-0" checked={st === "all"} ref={(el) => { if (el) el.indeterminate = st === "some"; }} onChange={(e) => toggle(c.id, e.target.checked)} aria-label={c.path} />
             <span className={`min-w-0 truncate text-[.9375rem] ${st !== "none" ? "font-medium" : ""}`} title={c.path}>{c.name}</span>
-            {search && <span className="min-w-0 truncate text-xs text-mut">{c.path}</span>}
+            {search && <span className="min-w-0 truncate text-sm text-mut">{c.path}</span>}
           </label>
-          <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-xs font-medium text-mut tabular-nums">{c.count}</span>
+          <span className="shrink-0 text-sm text-mut tabular-nums">{c.count}</span>
         </div>; })}
     </div>
-    <p className="text-sm text-mut">Ticking a group ticks everything inside it. Use ↑ ↓ to move through the list.</p>
+    <p className="text-sm text-mut">Ticking a group ticks everything inside it.</p>
   </div>;
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { SlidersHorizontal } from "lucide-react";
 import { Filters } from "@/components/store/filters";
 import { EnquiryForm } from "@/components/store/enquiry-form";
@@ -9,7 +9,7 @@ import { Grid } from "@/components/store/product-card";
 import { shortGroup } from "@/core/shelf";
 import { toFils } from "@/core/money";
 import { env } from "@/env";
-import { allBrands, facetsCached, getCategory, getTree, listCached } from "@/server/cached";
+import { allBrands, facetsCached, getCategory, getTree, listCached, realBrands } from "@/server/cached";
 import { col } from "@/server/db";
 import { calm } from "@/server/rate-limit";
 import { pageMeta } from "@/server/seo";
@@ -23,9 +23,10 @@ export async function generateMetadata({ searchParams }: P): Promise<Metadata> {
 }
 export default async function Shop({ searchParams }: P) {
   const f = read(await searchParams), [cat, tree, brands] = await Promise.all([f.category ? getCategory(f.category) : null, getTree(), allBrands()]);
-  const filter = { q: f.q.toLowerCase() || undefined, categoryId: cat?._id, brandSlugs: f.brands.length ? f.brands : undefined, minFils: f.min ? toFils(f.min) ?? undefined : undefined, maxFils: f.max ? toFils(f.max) ?? undefined : undefined, availability: f.availability || undefined };
+  const filter = { q: f.q.toLowerCase() || undefined, categoryId: cat?._id, brandSlugs: await realBrands(f.brands), minFils: f.min ? toFils(f.min) ?? undefined : undefined, maxFils: f.max ? toFils(f.max) ?? undefined : undefined, availability: f.availability || undefined };
   const [data, facets] = await Promise.all([listCached({ ...filter, sort: f.sort, page: f.page }), facetsCached(filter)]);
-  if (f.q.length > 1 && f.page === 1 && (await calm("search"))) await col<{ _id: string; n: number; found: boolean; at: Date }>("searches").updateOne({ _id: f.q.toLowerCase() }, { $inc: { n: 1 }, $set: { found: data.total > 0, at: new Date() } }, { upsert: true }).catch(() => {});
+  /* Only the search itself is counted. With a filter on top, "nothing found" would say something about the filter. */
+  if (f.q.length > 1 && f.page === 1 && !f.category && !f.brands.length && !f.min && !f.max && !f.availability && f.sort === "popular" && (await calm("search"))) await col<{ _id: string; n: number; found: boolean; at: Date }>("searches").updateOne({ _id: f.q.toLowerCase() }, { $inc: { n: 1 }, $set: { found: data.total > 0, at: new Date() } }, { upsert: true }).catch(() => {});
   const query = new URLSearchParams(Object.entries({ q: f.q, category: f.category, min: f.min, max: f.max, avail: f.availability, sort: f.sort === "popular" ? "" : f.sort }).filter(([, v]) => v));
   f.brands.forEach((b) => query.append("brand", b));
   const used = [f.category, f.brands.length, f.min || f.max, f.availability].filter(Boolean).length;

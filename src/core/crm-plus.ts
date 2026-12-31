@@ -1,6 +1,8 @@
 /** Pure CRM helpers shared by inbox, contacts, broadcasts and automations. No database or secrets here. */
 export const CONV_STATUS = ["open", "pending", "resolved", "snoozed"] as const;
 export type ConvStatus = (typeof CONV_STATUS)[number];
+/** The words staff see for a chat's state. */
+export const CONV_WORD: Record<ConvStatus, string> = { open: "Open", pending: "Customer to answer", resolved: "Finished", snoozed: "Put off" };
 export const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 export const CONSENT = ["unknown", "opted-in", "opted-out"] as const;
@@ -98,6 +100,10 @@ export const TRIGGERS = ["inbound-keyword", "new-contact", "new-lead", "no-reply
 export type Trigger = (typeof TRIGGERS)[number];
 export const ACTION_KINDS = ["assign", "tag", "status", "priority", "note", "task", "reminder", "quick-reply", "template", "webhook"] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
+/** The words staff see for what starts an automatic action, and for what it does. */
+export const TRIGGER_WORD: Record<Trigger, string> = { "inbound-keyword": "A customer writes a word on WhatsApp", "new-contact": "A new customer appears", "new-lead": "A new enquiry arrives", "no-reply": "A chat waits too long for an answer", "lead-stage": "An enquiry changes stage", "order-status": "An order changes status" };
+export const ACTION_WORD: Record<ActionKind, string> = { assign: "Give it to a colleague", tag: "Add a tag", status: "Change the chat state or enquiry stage", priority: "Change the chat priority", note: "Write a note for staff", task: "Create a task", reminder: "Send a reminder", "quick-reply": "Answer on WhatsApp", template: "Send a WhatsApp template", webhook: "Tell another computer system" };
+export const BROADCAST_WORD: Record<string, string> = { draft: "Draft", scheduled: "Planned", sending: "Being sent", sent: "Sent", cancelled: "Cancelled", failed: "Failed", queued: "Waiting to go", delivered: "Delivered", read: "Read", skipped: "Left out" };
 export type AutomationAction = { kind: ActionKind; value: string; waitMinutes?: number };
 export type AutomationRule = { enabled: boolean; trigger: Trigger; keyword?: string; noReplyMinutes?: number; stage?: string; orderStatus?: string; conditions?: { tag?: string; source?: string; stage?: string }; actions: AutomationAction[] };
 export type AutomationEvent = { trigger: Trigger; text?: string; tags?: string[]; source?: string; stage?: string; orderStatus?: string; waitingMinutes?: number };

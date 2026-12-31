@@ -1,4 +1,5 @@
 import { toE164 } from "@/core/phone";
+import { env } from "@/env";
 import { saveIncoming, saveStatus, type Incoming } from "../repos/conversations";
 const plus = (id: string) => (/^\d{7,15}$/.test(id) ? toE164("+" + id) ?? "+" + id : null);
 function bodyOf(m: any): { text: string; mediaId: string | null } {
@@ -7,7 +8,7 @@ function bodyOf(m: any): { text: string; mediaId: string | null } {
 /** Reads Meta's webhook body. Unknown events are skipped, never an error. */
 export function readEvents(body: any): { messages: Incoming[]; statuses: { id: string; status: any; error: string | null }[] } {
   const messages: Incoming[] = [], statuses: { id: string; status: any; error: string | null }[] = [];
-  for (const e of body?.entry ?? []) for (const c of e?.changes ?? []) { const v = c?.value ?? {}, names = new Map<string, string>((v.contacts ?? []).map((x: any) => [x.wa_id, x.profile?.name ?? ""]));
+  for (const e of body?.entry ?? []) for (const c of e?.changes ?? []) { const v = c?.value ?? {}, to = v.metadata?.phone_number_id; /* Only our own number: one Meta app can serve several. */ if (to && env.WHATSAPP_PHONE_ID && String(to) !== env.WHATSAPP_PHONE_ID) continue; const names = new Map<string, string>((v.contacts ?? []).map((x: any) => [x.wa_id, x.profile?.name ?? ""]));
     for (const [list, direction] of [[v.messages, "in"], [v.message_echoes, "out"]] as const) for (const m of list ?? []) { const who = String(direction === "in" ? m.from : m.to), phone = plus(who), at = new Date(Number(m.timestamp) * 1000); if (!phone || !m.id || m.type === "reaction" || Number.isNaN(at.getTime())) continue; const b = bodyOf(m); messages.push({ waId: String(m.id), phone, name: direction === "in" ? names.get(who) ?? "" : "", direction, at, kind: String(m.type ?? "unknown"), ...b }); }
     for (const s of v.statuses ?? []) if (["sent", "delivered", "read", "failed"].includes(s?.status) && s.id) statuses.push({ id: String(s.id), status: s.status, error: s.errors?.[0]?.title ?? null }); }
   return { messages, statuses };

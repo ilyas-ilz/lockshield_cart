@@ -23,5 +23,5 @@ export function invoiceProblems(d: Draft): string[] {
   add(!d.lines.length, "Add at least one line"); add(d.lines.some((l) => l.unitFils === null), "Every line needs a price"); add(!d.invoiceDate, "The invoice date is missing"); add(!d.supplyDate, "The supply date is missing"); return p;
 }
 export const paidFils = (p: { amountFils: number }[]) => p.reduce((s, x) => s + x.amountFils, 0);
-export type PayState = "Draft" | "Credited" | "Paid" | "Part paid" | "Overdue" | "Unpaid";
-export function payState(i: { status: "Draft" | "Issued" | "Credited"; totalFils: number; dueAt: Date | string; payments: { amountFils: number }[] }, now = new Date()): PayState { if (i.status !== "Issued") return i.status; const p = paidFils(i.payments); return p >= i.totalFils ? "Paid" : new Date(i.dueAt) < now ? "Overdue" : p > 0 ? "Part paid" : "Unpaid"; }
+export type PayState = "Draft" | "Credited" | "Paid" | "Part paid" | "Overdue" | "Unpaid" | "Credit note";
+export function payState(i: { status: "Draft" | "Issued" | "Credited"; totalFils: number; dueAt: Date | string; payments: { amountFils: number }[]; creditOf?: string | null }, now = new Date()): PayState { if (i.status !== "Issued") return i.status; /* A credit note is money we owe back, so it can never be "overdue". */ if (i.creditOf) return "Credit note"; const p = paidFils(i.payments); return p >= i.totalFils ? "Paid" : new Date(i.dueAt) < now ? "Overdue" : p > 0 ? "Part paid" : "Unpaid"; }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { GuideCard } from "@/components/store/guide-card";
 import { Pagination } from "@/components/store/listing";

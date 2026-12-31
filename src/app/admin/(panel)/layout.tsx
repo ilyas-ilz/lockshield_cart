@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Bell, Search } from "lucide-react";
-import { PhoneTabs, SideNav } from "@/components/admin/nav";
+import "../admin.css";
+import { NewMenu, PhoneTabs, SideNav, Where } from "@/components/admin/nav";
 import { Avatar } from "@/components/admin/ui";
 import { Toaster } from "@/components/admin/act";
-import { menuFor, tabsFor } from "@/core/access";
+import { menuFor, newFor, tabsFor } from "@/core/access";
 import { ROLE_NAMES } from "@/core/crm";
 import { SignOut } from "@/components/admin/sign-out";
 import { TitleSync } from "@/components/admin/title-sync";
@@ -14,9 +15,15 @@ import { pageRole } from "@/server/staff";
 export const metadata: Metadata = { title: { default: "Admin", template: "%s | Lock Shield admin" }, robots: { index: false, follow: false }, manifest: "/admin.webmanifest", appleWebApp: { capable: true, title: "LSC staff", statusBarStyle: "default" } };
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const s = await pageRole(), menu = menuFor(s.roles), c = await navCounts(s), role = s.roles.includes("admin") ? "Full access" : s.roles.map((r) => ROLE_NAMES[r]).join(", ");
-  const me = <div className="flex min-h-12 shrink-0 items-center gap-2.5 overflow-hidden rounded-xl bg-white/65 px-2.5 py-2"><Avatar name={s.name} size={32} /><Link href="/admin/password/" title="Change your password" className="min-w-0 flex-1 text-sm leading-tight"><strong className="block truncate font-semibold">{s.name}</strong><span className="block truncate text-mut">{role}</span></Link><span className="shrink-0"><SignOut /></span></div>;
-  return <div className="lg:grid lg:min-h-dvh lg:grid-cols-[14.5rem_minmax(0,1fr)] lg:bg-[#f4f4f6] print:bg-white"><aside className="no-print sticky top-0 hidden h-dvh max-h-dvh w-[14.5rem] shrink-0 flex-col overflow-hidden border-r border-line/55 bg-[#f7f7f8] px-3 pt-3 pb-3 shadow-[8px_0_24px_-22px_rgb(15_16_19/.45)] lg:flex"><Link href="/admin/" className="flex min-h-10 shrink-0 items-center px-3 py-1"><Image src="/logo.png" alt="Lock Shield Cart admin" width={118} height={34} className="h-8 w-auto" /></Link><div className="my-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 pb-1 [scrollbar-color:rgb(15_16_19/.18)_transparent] [scrollbar-width:thin]"><SideNav menu={menu} counts={c} /></div>{me}</aside>
-    <div className="min-w-0 scroll-pb-36 pb-36 lg:flex lg:min-h-dvh lg:flex-col lg:scroll-pb-0 lg:py-2 lg:pr-2 lg:pl-2 lg:pb-2"><header className="no-print flex flex-wrap items-center gap-2.5 px-3 py-3 lg:flex-nowrap lg:px-1.5 lg:pt-0.5 lg:pb-2.5"><Link href="/admin/" className="lg:hidden"><Image src="/logo.png" alt="Lock Shield Cart admin" width={138} height={40} className="h-9 w-auto" /></Link><form action="/admin/search/" role="search" className="order-last flex w-full items-center gap-2.5 rounded-full bg-soft px-4 lg:order-none lg:w-auto lg:min-w-105 lg:bg-white"><Search size={17} aria-hidden className="text-mut" /><input name="q" type="search" aria-label="Search customers, orders, invoices" placeholder="Search customers, orders, invoices" className="h-11 min-w-0 flex-1 bg-transparent outline-none lg:h-10" /></form>
-      <div className="ml-auto flex items-center gap-1.5"><Link href="/admin/notices/" aria-label={`Alerts, ${c.notices} unread`} className="relative grid size-11 place-items-center rounded-full hover:bg-white max-lg:bg-soft"><Bell size={19} aria-hidden />{c.notices > 0 && <span className="absolute top-0 right-0 min-w-4.5 rounded-full bg-red px-1 text-center text-[.6875rem] leading-4.5 font-semibold text-white">{c.notices > 99 ? "99+" : c.notices}</span>}</Link><span className="lg:hidden"><Avatar name={s.name} size={38} /></span></div></header><main className="min-w-0 flex-1 bg-white px-3 lg:rounded-card lg:px-3.5 lg:py-4"><div className="mx-auto max-w-[100rem]">{children}</div></main></div>
-    <PhoneTabs tabs={tabsFor(s.roles)} menu={menu} counts={c}>{me}</PhoneTabs><Toaster /><TitleSync /></div>;
+  const me = <Link href="/admin/account/" title="My account" className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-sm leading-tight hover:bg-soft"><Avatar name={s.name} size={32} /><span className="min-w-0"><strong className="block truncate font-semibold">{s.name}</strong><span className="block truncate text-mut">{role}</span></span></Link>;
+  return <div className="adm lg:grid lg:min-h-dvh lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+    <aside className="no-print sticky top-0 hidden h-dvh flex-col border-r border-line bg-white lg:flex"><Link href="/admin/" className="flex h-16 shrink-0 items-center px-5"><Image src="/logo.png" alt="Lock Shield Cart admin" width={138} height={40} className="h-9 w-auto" /></Link><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-4 [scrollbar-width:thin]"><SideNav menu={menu} counts={c} /></div></aside>
+    <div className="min-w-0 scroll-pb-36 pb-28 lg:pb-8">
+      <header className="no-print z-40 flex flex-wrap items-center gap-x-2 gap-y-2.5 border-b border-line bg-white px-3 py-2.5 lg:sticky lg:top-0 lg:h-16 lg:flex-nowrap lg:px-6 lg:py-0"><Link href="/admin/" className="mr-auto lg:hidden"><Image src="/logo.png" alt="Lock Shield Cart admin" width={138} height={40} className="h-9 w-auto" /></Link>
+        <form action="/admin/search/" role="search" className="search-box order-last w-full lg:order-none lg:mr-auto lg:max-w-md"><Search size={18} aria-hidden className="text-mut" /><input name="q" type="search" aria-label="Find a customer, order or invoice" placeholder="Find a customer, order or invoice" /></form>
+        <NewMenu items={newFor(s.roles)} />
+        <Link href="/admin/notices/" aria-label={c.notices ? `Alerts, ${c.notices} unread` : "Alerts"} title="Alerts" className="relative grid size-11 shrink-0 place-items-center rounded-lg hover:bg-soft"><Bell size={20} aria-hidden />{c.notices > 0 && <span className="absolute top-0.5 right-0 min-w-5 rounded-md bg-red px-1 text-center text-xs leading-5 font-semibold text-white">{c.notices > 99 ? "99+" : c.notices}</span>}</Link>
+        <div className="hidden min-w-0 items-center lg:flex">{me}<SignOut /></div></header>
+      <main className="mx-auto max-w-[96rem] px-3 pt-4 lg:px-6 lg:pt-5"><Where menu={menu} counts={c} />{children}</main></div>
+    <PhoneTabs tabs={tabsFor(s.roles)} menu={menu} counts={c}><div className="flex items-center justify-between gap-2 rounded-lg bg-white p-1.5">{me}<SignOut /></div></PhoneTabs><Toaster /><TitleSync /></div>;
 }

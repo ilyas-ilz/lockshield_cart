@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { env } from "@/env";
+import { env, isLiveDomain } from "@/env";
 import { createStaff } from "./auth";
 import { col } from "./db";
 
@@ -28,6 +28,7 @@ export async function firstAdmin(login: string, password: string) {
 /** While the shop has no admin yet, says why the sign-in did not work. Once an admin exists it says nothing. */
 export async function setupHint() {
   if (await col<any>("user").countDocuments({ roles: "admin" }, { limit: 1 })) return null;
+  if (isLiveDomain) return "This shop has no admin yet. Ask the person who set up the website."; /* a public address never explains its own set-up */
   if (!env.ADMIN_USERNAME?.trim() || !env.ADMIN_PASSWORD) return "This shop has no admin yet. Put ADMIN_USERNAME and ADMIN_PASSWORD in the .env file, then start the website again.";
   if (env.ADMIN_PASSWORD.length < 10) return "This shop has no admin yet, because ADMIN_PASSWORD in the .env file is shorter than 10 characters. Make it longer, then start the website again.";
   return "This shop has no admin yet. Sign in with exactly the ADMIN_USERNAME and ADMIN_PASSWORD from the .env file.";

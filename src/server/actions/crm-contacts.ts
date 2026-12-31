@@ -13,7 +13,7 @@ import { defaultSettings } from "../default-settings";
 import type { Conversation, Customer } from "../crm-types";
 import { assignLead } from "../repos/leads";
 import { activities, customers, leads, listStaff, log, staffWith } from "../repos/people";
-import { act, audit, Denied, requireRole, type Result, type Staff } from "../staff";
+import { act, audit, Denied, requireRole, slow, type Result, type Staff } from "../staff";
 import type { Settings } from "../types";
 
 type P = Result | null;
@@ -28,8 +28,8 @@ async function saveSettingsPart(s: Staff, part: Partial<Settings>, what: string)
   await col<Settings>("settings").updateOne({ _id: "site" }, { $set: part, $setOnInsert: Object.fromEntries(Object.entries(defaultSettings()).filter(([k]) => k !== "_id" && !(k in part))) }, { upsert: true });
   await audit(s, what, "settings", part); updateTag("settings");
 }
-async function myCustomer(s: Staff, id: string) { const c = await customers().findOne({ _id: oid(id) }); if (!c) throw new Error("Customer not found"); if (s.own && c.ownerId !== s.id && !(await leads().findOne({ customerId: c._id, ownerId: s.id }))) throw new Denied(); return c; }
-async function myLead(s: Staff, id: string) { const l = await leads().findOne({ _id: oid(id) }); if (!l) throw new Error("Lead not found"); if (s.own && l.ownerId !== s.id) throw new Denied(); return l; }
+async function myCustomer(s: Staff, id: string) { const c = await customers().findOne({ _id: oid(id) }); if (!c) throw new Error("Customer not found"); if (s.own && c.ownerId !== s.id) throw new Denied(); return c; }
+async function myLead(s: Staff, id: string) { const l = await leads().findOne({ _id: oid(id) }); if (!l) throw new Error("Enquiry not found"); if (s.own && l.ownerId !== s.id) throw new Denied(); return l; }
 
 /** A real calendar day as Dubai date text. fromDay alone would roll 30 Feb into March. */
 const realDay = (day: string) => { const d = fromDay(day, "12:00"); return d && d.toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" }) === day ? d : null; };
@@ -56,6 +56,7 @@ export const saveCustomerCrm = async (id: string, _: P, f: FormData) => act(["hr
   const want = z.enum(CONSENT).parse(f.get("consent") ?? "unknown");
   const nowConsent = c.consent?.whatsapp ?? "unknown";
   if (want !== nowConsent && !has(s.roles, ["hr", "sales"])) throw new Denied();
+  if (want !== nowConsent && c.consent?.source === "whatsapp-stop" && !has(s.roles, ["hr"])) throw new Error("This customer replied STOP. They can reply START to get messages again, or ask HR.");
   const custom: Record<string, string> = { ...(c.customFields ?? {}) };
   for (const d of defs) { const v = checkField(d, str(f, `cf_${d.key}`, 500)); if (v) custom[d.key] = v; else delete custom[d.key]; }
   const consent = want === nowConsent ? (c.consent ?? { whatsapp: want, source: "", at: null, by: null })
@@ -89,7 +90,7 @@ export const bulkCustomers = async (_: P, f: FormData) => act(["hr", "sales"], a
     done = (await customers().updateMany(idsIn, { $set: { consent: { whatsapp: "opted-out" as const, source: "manual", at, by: s.name } } })).matchedCount;
     await activities().insertMany(rows.map((c) => ({ customerId: c._id, leadId: null, kind: "note" as const, title: `${s.name} set WhatsApp consent to opted-out`, text: "manual", by: null, at })) as any[]);
     await audit(s, "Bulk opted out customers", `${done} customers`);
-    return `${done} ${done === 1 ? "customer" : "customers"} opted out of WhatsApp broadcasts`;
+    return `${done} ${done === 1 ? "customer" : "customers"} get no more group messages`;
   }
   const to = str(f, "staffId"), staff = await staffWith("sales", "hr", "admin"), who = staff.find((x) => x.id === to);
   if (!who) throw new Error("Choose who gets these customers");
@@ -101,7 +102,7 @@ export const bulkCustomers = async (_: P, f: FormData) => act(["hr", "sales"], a
   await col<Conversation>("conversations").updateMany({ customerId: { $in: rows.map((c) => c._id) } }, { $set: { ownerId: to } });
   done = rows.length;
   await audit(s, "Bulk assigned customers", `${done} customers`, { to, skipped });
-  return `${done} ${done === 1 ? "customer" : "customers"} given to ${who.name}${skipped ? `. ${skipped} open ${skipped === 1 ? "lead was" : "leads were"} already moved by someone else.` : ""}`;
+  return `${done} ${done === 1 ? "customer" : "customers"} given to ${who.name}${skipped ? `. ${skipped} open ${skipped === 1 ? "enquiry was" : "enquiries were"} already moved by someone else.` : ""}`;
 });
 
 /* ---------- CSV import ---------- */
@@ -132,6 +133,8 @@ async function planImport(s: Staff, csv: string): Promise<{ plans: Plan[]; error
       const emirateRaw = (r.emirate ?? "").trim(), emirate = EMIRATES.find((e) => e.toLowerCase() === emirateRaw.toLowerCase()) ?? "";
       if (emirateRaw && !emirate) throw new Error(`Emirate must be one of: ${EMIRATES.join(", ")}`);
       const consent = consentOf(r.consent ?? "");
+      /* An old export still says "opted-in" for someone who has replied STOP since. A file never overrules that. */
+      if (consent === "opted-in" && existing?.consent?.whatsapp === "opted-out") throw new Error("This customer opted out of WhatsApp messages. Leave the consent cell empty for them.");
       const ownerEmail = (r.owner_email || r.owner || "").trim().toLowerCase();
       let ownerId: string | null = null;
       if (ownerEmail && canOwn) { const w = byEmail.get(ownerEmail); if (!w) throw new Error(`No active sales/HR staff member has the email ${ownerEmail}`); ownerId = w.id; }
@@ -160,14 +163,14 @@ const counts = (p: Awaited<ReturnType<typeof planImport>>) => {
 /** Preview only: reads the file and the matching customers, changes nothing. */
 export async function previewCustomerImport(f: FormData): Promise<ImportPreview> {
   try {
-    const s = await requireRole("hr", "sales");
+    const s = await requireRole("hr", "sales"); await slow("import", 30, 60, s);
     return { ok: true, ...counts(await planImport(s, str(f, "csv", 1_000_001))) };
   } catch (e) { return { ok: false, error: e instanceof Denied || (e instanceof Error && e.constructor === Error) ? e.message : "That file could not be read" }; }
 }
 /** Apply re-checks every row against the database as it is now, so importing the same file twice creates nothing the second time. */
 export async function applyCustomerImport(f: FormData): Promise<ImportPreview & { msg?: string }> {
   try {
-    const s = await requireRole("hr", "sales");
+    const s = await requireRole("hr", "sales"); await slow("import", 30, 60, s);
     if (str(f, "confirm") !== "1") throw new Error("Preview the file and confirm first");
     const p = await planImport(s, str(f, "csv", 1_000_001)), now = new Date();
     /* One ordered bulkWrite for every create/update instead of two round trips per row
@@ -188,7 +191,7 @@ export async function applyCustomerImport(f: FormData): Promise<ImportPreview & 
       }
     }
     if (ops.length) await customers().bulkWrite(ops, { ordered: true });
-    if (created.length) await activities().insertMany(created.map((c) => ({ customerId: c._id, leadId: null, kind: "note" as const, title: `${s.name} added this customer by CSV import`, text: "", by: null, at: now })) as any[]);
+    if (created.length) await activities().insertMany(created.map((c) => ({ customerId: c._id, leadId: null, kind: "note" as const, title: `${s.name} added this customer from a file`, text: "", by: null, at: now })) as any[]);
     if (ownerMoves.length) {
       const staff = await staffWith("sales", "hr", "admin");
       const open = await leads().find({ customerId: { $in: ownerMoves.map((m) => m.customerId) }, stage: { $in: [...OPEN] } }, { projection: { _id: 1, ownerId: 1, customerId: 1 } }).toArray();
@@ -199,7 +202,7 @@ export async function applyCustomerImport(f: FormData): Promise<ImportPreview & 
       for (const [ownerId, customerIds] of chatsByOwner) await col<Conversation>("conversations").updateMany({ customerId: { $in: customerIds } }, { $set: { ownerId } });
     }
     const c = counts(p);
-    await audit(s, "Imported customers from CSV", `${c.create} new, ${c.update} updated, ${c.skip} skipped, ${c.error} errors`);
+    await audit(s, "Added customers from a file", `${c.create} new, ${c.update} updated, ${c.skip} skipped, ${c.error} errors`);
     revalidatePath("/admin", "layout");
     return { ok: true, ...c, msg: `Imported: ${c.create} new, ${c.update} updated, ${c.skip} already up to date${c.error ? `, ${c.error} rows had errors and were left out` : ""}` };
   } catch (e) { return { ok: false, error: e instanceof Denied || (e instanceof Error && e.constructor === Error) ? e.message : "The import did not finish. Preview again before retrying." }; }
@@ -219,7 +222,7 @@ export const saveContactField = async (_: P, f: FormData) => act(["admin"], asyn
   const def: FieldDef = { key, label, type, ...(options ? { options } : {}) };
   if (at >= 0) defs[at] = def; else defs.push(def);
   await saveSettingsPart(s, { contactFields: defs }, at >= 0 ? "Changed a customer field" : "Added a customer field");
-  return at >= 0 ? "Field saved" : `Field added. Its CSV column name is ${key}.`;
+  return at >= 0 ? "Field saved" : `Field added. In Excel lists its column is called ${key}.`;
 });
 export const deleteContactField = async (_: P, f: FormData) => act(["admin"], async (s) => {
   const key = str(f, "key", 40), set = await settings(), defs = (set.contactFields ?? []).filter((d) => d.key !== key);
@@ -251,7 +254,7 @@ export const saveDeal = async (id: string, _: P, f: FormData) => act(["hr", "sal
   if (probText) { const n = Number(probText); if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error("Chance must be a whole number from 0 to 100"); probability = n; }
   const day = str(f, "expectedClose", 10), expectedCloseAt = day ? realDay(day) : null;
   if (day && !expectedCloseAt) throw new Error("Choose a real expected close date");
-  if (day && (OPEN as readonly string[]).includes(l.stage) && day < todayDubai()) throw new Error("Expected close cannot be in the past for an open lead. Clear it or pick a future date.");
+  if (day && (OPEN as readonly string[]).includes(l.stage) && day < todayDubai()) throw new Error("Expected close cannot be in the past for an open enquiry. Clear it or pick a future date.");
   const stageText = str(f, "pipelineStage", 40);
   const pipelineStage = !stageText ? null
     : (STAGES as readonly string[]).find((x) => x.toLowerCase() === stageText.toLowerCase())

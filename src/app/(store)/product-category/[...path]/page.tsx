@@ -4,10 +4,9 @@ import { ListPage } from "@/components/store/list-page";
 import { parseAvailability, parseBrands } from "@/core/list-filters";
 import { toFils } from "@/core/money";
 import { parsePagePath } from "@/core/paging";
-import { facetsCached, getCategory, getChildren, getTrail, listCached } from "@/server/cached";
+import { facetsCached, getCategory, getChildren, getTrail, listCached, realBrands } from "@/server/cached";
 import { pageMeta } from "@/server/seo";
-export const revalidate = 3600;
-export async function generateStaticParams() { return []; }
+/* No stored copies here: the filters in the address are read on every visit, and a stored page that reads them answers with an error. The lists themselves are remembered (server/cached.ts). */
 type SP = Record<string, string | string[] | undefined>;
 type P = { params: Promise<{ path: string[] }>; searchParams: Promise<SP> };
 const u = (p: string) => `/product-category/${p}/`;
@@ -47,7 +46,7 @@ export default async function CategoryPage({ params, searchParams }: P) {
   const brands = parseBrands([s.brand, s.brands]), availability = parseAvailability(one(s, "avail"), one(s, "stock"));
   const min = one(s, "min").slice(0, 12), max = one(s, "max").slice(0, 12);
   const sort = SORTS.find((x) => x === one(s, "sort")) ?? "popular";
-  const filter = { categoryId: c._id, brandSlugs: brands.length ? brands : undefined, availability: availability || undefined,
+  const filter = { categoryId: c._id, brandSlugs: await realBrands(brands), availability: availability || undefined,
     minFils: min ? toFils(min) ?? undefined : undefined, maxFils: max ? toFils(max) ?? undefined : undefined };
   const [data, facets, kids, trail] = await Promise.all([
     listCached({ ...filter, sort, page }), facetsCached(filter), getChildren(c._id), getTrail(c.path),

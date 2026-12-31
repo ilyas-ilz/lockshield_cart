@@ -49,9 +49,10 @@ export function nextCycle(existingKeys: string[], kind: "reserve" | "release", o
   const prefix = `${kind}:${orderId}:${productId}:`;
   return existingKeys.filter((k) => k.startsWith(prefix)).length;
 }
-/** Whether a reserve/release should happen given movement history (pure idempotency check). */
-export function shouldMove(existingKeys: string[], kind: "reserve" | "release", orderId: string, productId: number): boolean {
-  const reserves = nextCycle(existingKeys, "reserve", orderId, productId), releases = nextCycle(existingKeys, "release", orderId, productId);
-  return kind === "reserve" ? reserves <= releases : reserves > releases;
+/** What an order still holds of each product, from its own movement rows (taken is negative). Everything an order takes or gives back goes through this number, so an edit, a cancel and a reopen can never disagree. */
+export function heldBy(rows: { productId: number; delta: number }[]): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const r of rows) m.set(r.productId, (m.get(r.productId) ?? 0) - r.delta);
+  return m;
 }
 export const validQty = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 1_000_000;

@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { LayoutGrid, List } from "lucide-react";
@@ -14,7 +14,7 @@ export const useListing = () => useContext(Go);
     Only the product area dims with a progress bar and shimmer until the next list arrives, so the
     page never blanks into a full skeleton and nothing jumps. Scroll position is kept;
     pagination scrolls back to the top of the grid itself. First load is plain server HTML. */
-/* Prefetched category pages arrive almost instantly, so the transition alone ends
+/* Stored category pages arrive almost instantly, so the transition alone ends
    before the loading animation ever paints. Keep it visible for a short minimum
    (visual only — the fetch itself is never delayed). Module state survives the
    page remount on navigation, so the new page still shows the tail of it. */
@@ -46,12 +46,12 @@ export function PendingArea({ children }: { children: React.ReactNode }) {
 }
 export const GridSkeleton = () => <div aria-busy="true"><p role="status" className="sr-only">Loading products</p><div className="grid grid-cols-2 gap-x-2.5 gap-y-4 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-3.5 lg:gap-y-5 xl:grid-cols-5">{Array.from({ length: 12 }, (_, i) => <div key={i} className="flex flex-col gap-2.5"><div className="sk aspect-square !rounded-card" /><div className="sk h-5 w-1/2" /><div className="sk h-4 w-11/12" /><div className="sk h-4 w-2/3" /></div>)}</div></div>;
 const plain = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button);
-/** A real Next link, so the destination is prefetched in the viewport; a plain click is
+/** A real Next link. Every filter and page number on screen is its own list, so none is fetched before someone asks for it. A plain click is
     routed through the listing transition instead of a full page load. `toGrid` scrolls
     to the top of the product grid (pagination), other clicks keep the scroll position. */
 export function GoLink({ href, children, toGrid, ...p }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; toGrid?: boolean }) {
   const { go, pending } = useListing(), mine = pending === href;
-  return <Link {...p} href={href} prefetch aria-busy={mine || undefined} onClick={(e) => { if (plain(e)) { e.preventDefault(); if (toGrid) document.getElementById("products-top")?.scrollIntoView({ block: "start" }); go(href); } }}>{children}{mine && <span aria-hidden className="ml-1.5 inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current align-[-1px]" />}</Link>;
+  return <Link {...p} href={href} aria-busy={mine || undefined} onClick={(e) => { if (plain(e)) { e.preventDefault(); if (toGrid) document.getElementById("products-top")?.scrollIntoView({ block: "start" }); go(href); } }}>{children}{mine && <span aria-hidden className="ml-1.5 inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current align-[-1px]" />}</Link>;
 }
 
 /** Grid/list toggle + "Showing X-Y of Z" + sort, like the reference toolbar. View is

@@ -4,7 +4,7 @@ import { imageUrl } from "@/core/media-url";
 import { categories, categoryPhotos, products } from "@/server/repos/catalog";
 import { pageRole } from "@/server/staff";
 export const metadata = { title: "Categories" };
-export default async function Categories({ searchParams }: { searchParams: Promise<{ created?: string }> }) {
+export default async function Categories({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await pageRole("catalogue");
   const [l, photos, directRows, sp, visibleProducts] = await Promise.all([
     categories().find({}, { projection: { bodyHtml: 0 } }).sort({ path: 1 }).toArray(),
@@ -19,5 +19,5 @@ export default async function Categories({ searchParams }: { searchParams: Promi
   ]);
   const direct = new Map(directRows.map((r) => [r._id, r.n]));
   const rows = l.map((c) => ({ id: c._id, name: c.name, path: c.path, parentId: c.parentId, count: c.count, direct: direct.get(c._id) ?? 0, intro: !!c.intro?.trim(), answers: c.faqs.length, img: (c.imageKey ?? photos[c.path]) ? imageUrl((c.imageKey ?? photos[c.path])!, 320) : null }));
-  return <><Top title="Categories" sub="Find a category, check its content health, and fix missing intros and FAQs. Each row counts visible products including subcategories; the total counts each visible product once (hidden products are excluded, unlike the Products page total)." /><CategoriesAdmin rows={rows} visibleProducts={visibleProducts} highlight={Number(sp.created) || undefined} /></>;
+  return <><Top title="Categories" sub="How products are grouped in the shop. Open one to change its name, picture and text." /><CategoriesAdmin rows={rows} visibleProducts={visibleProducts} highlight={Number(sp.created) || undefined} /></>;
 }

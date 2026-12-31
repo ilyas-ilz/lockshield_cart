@@ -6,7 +6,7 @@ import { ROLES, type Role } from "@/core/crm";
 import { siteHref } from "@/core/html";
 import { toFils } from "@/core/money";
 import { toE164 } from "@/core/phone";
-import { createStaff, endSessions, resetPassword, userId } from "../auth";
+import { createStaff, dropTwoStep, endSessions, resetPassword, userId } from "../auth";
 import { col } from "../db";
 import { leads } from "../repos/people";
 import { act, audit, type Result } from "../staff";
@@ -23,14 +23,15 @@ export const editStaff = async (id: string, _: P, f: FormData) => act(["admin"],
   const u = await person(id), roles = rolesOf(f), name = z.string().trim().min(2, "Enter the full name").max(80).parse(f.get("name"));
   if (u.roles?.includes("admin") && !roles.includes("admin") && !(await otherAdmins(id))) throw new Error("There must always be one admin. Make someone else an admin first.");
   await users().updateOne({ _id: u._id }, { $set: { name, roles } }); await audit(s, "Changed staff", name, { from: u.roles, to: roles }); return "Saved. The new role works at once."; });
-export const setOff = async (id: string, off: boolean) => act(["admin", "hr"], async (s) => { off = off === true; const u = await person(id); await users().updateOne({ _id: u._id }, { $set: { off } }); await audit(s, off ? "Marked as off" : "Marked as working", u.name); return off ? `${u.name} gets no shared leads until switched back` : `${u.name} is working again`; });
+export const setOff = async (id: string, off: boolean) => act(["admin", "hr"], async (s) => { off = off === true; const u = await person(id); await users().updateOne({ _id: u._id }, { $set: { off } }); await audit(s, off ? "Marked as off" : "Marked as working", u.name); return off ? `${u.name} gets no new enquiries until switched back` : `${u.name} is working again`; });
 export const newPass = async (id: string) => act(["admin"], async (s) => { const u = await person(id), secret = await resetPassword(id); await audit(s, "Reset password", u.name); return { msg: `New one-time password for ${u.name}`, secret }; });
+export const resetTwoStep = async (id: string) => act(["admin"], async (s) => { if (id === s.id) throw new Error("Turn off your own two-step sign-in under My account"); const u = await person(id); await dropTwoStep(id); await audit(s, "Turned off two-step sign-in", u.name); return `${u.name} can sign in with only the password and may set up a new phone`; });
 /** Nothing is deleted. Open leads go back to the desk, so no customer is forgotten. */
 export const setActive = async (id: string, active: boolean) => act(["admin"], async (s) => {
   active = active === true; if (id === s.id) throw new Error("You cannot switch off your own account"); const u = await person(id); if (!active && u.roles?.includes("admin") && !(await otherAdmins(id))) throw new Error("There must always be one admin");
   await users().updateOne({ _id: u._id }, { $set: { active } }); let n = 0;
   if (!active) { await endSessions(id); n = (await leads().updateMany({ ownerId: id, stage: { $in: ["New", "Contacted", "Quoted"] } }, { $set: { ownerId: null, assignedAt: null, updatedAt: new Date() } })).modifiedCount; await col<any>("customers").updateMany({ ownerId: id }, { $set: { ownerId: null } }); await col<any>("conversations").updateMany({ ownerId: id }, { $set: { ownerId: null } }); }
-  await audit(s, active ? "Switched account on" : "Switched account off", u.name, { leadsReturned: n }); return active ? `${u.name} can sign in again` : `${u.name} can no longer sign in. ${n} open ${n === 1 ? "lead is" : "leads are"} back on the lead desk.`; });
+  await audit(s, active ? "Switched account on" : "Switched account off", u.name, { leadsReturned: n }); return active ? `${u.name} can sign in again` : `${u.name} can no longer sign in. ${n} open ${n === 1 ? "enquiry is" : "enquiries are"} waiting for a new owner.`; });
 
 const t = (n: number) => z.string().trim().max(n).default(""), phone = z.string().transform((x, c) => { if (!x.trim()) return ""; const p = toE164(x); if (!p) { c.addIssue({ code: "custom", message: "This phone number looks wrong" }); return z.NEVER; } return p; });
 const fils = z.string().transform((x, c) => { const v = toFils(x); if (v === null) { c.addIssue({ code: "custom", message: "Enter an amount such as 1000 or 25.50" }); return z.NEVER; } return v; });

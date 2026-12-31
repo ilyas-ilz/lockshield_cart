@@ -16,8 +16,8 @@ import { orders } from "../repos/orders";
 import { quotes } from "../repos/quotes";
 import { products, shopStockDefaults, shopVat, toCard } from "../repos/catalog";
 import { createTask, linkFor } from "../repos/tasks";
-import { act, audit, Denied, type Result, type Staff } from "../staff";
-import { sendImageFromKey, sendMedia, sendTemplate, sendText } from "../whatsapp/client";
+import { act, audit, Denied, slow, type Result, type Staff } from "../staff";
+import { MEDIA_LIMITS, sendImageFromKey, sendMedia, sendTemplate, sendText } from "../whatsapp/client";
 type P = Result | null;
 const oid = (s: string) => { if (typeof s !== "string" || !/^[a-f0-9]{24}$/.test(s)) throw new Error("Record not found"); return new ObjectId(s); };
 const str = (f: FormData, k: string, n = 2000) => String(f.get(k) ?? "").trim().slice(0, n);
@@ -30,6 +30,7 @@ async function myChat(s: Staff, id: string) {
 async function maySend(s: Staff, id: string) {
   const c = await myChat(s, id), customer = await customers().findOne({ _id: c.customerId });
   if (customer?.consent?.whatsapp === "opted-out") throw new Error("This customer replied STOP. Do not message them until they reply START.");
+  await slow("wa-send", 120, 60, s);
   return { c, customer };
 }
 const openLeadFor = (customerId: ObjectId) => leads().findOne({ customerId, stage: { $in: ["New", "Contacted", "Quoted"] } }, { sort: { createdAt: -1 } });
@@ -77,7 +78,7 @@ export const assignChat = async (id: string, _: P, f: FormData) => act(["hr"], a
     await audit(s, "Unassigned chat", id, {}); return "Owner removed";
   }
   const who = (await staffWith("sales", "hr", "admin")).find((x) => x.id === to); if (!who) throw new Error("This person cannot receive chats");
-  if (lead) { const r = await assignLead(String(lead._id), to, s.name, lead.ownerId); if (!r.ok) throw new Error(`${r.owner} already has this lead. The list is now up to date.`); }
+  if (lead) { const r = await assignLead(String(lead._id), to, s.name, lead.ownerId); if (!r.ok) throw new Error(`${r.owner} already has this enquiry. The list is now up to date.`); }
   else {
     await Promise.all([
       conversations().updateMany({ customerId: c.customerId }, { $set: { ownerId: to } }),
@@ -127,7 +128,7 @@ export const useQuickReply = async (id: string, _: P, f: FormData) => act(["hr",
 export const sendChatMedia = async (id: string, _: P, f: FormData) => act(["hr", "sales", "orders"], async (s) => {
   await maySend(s, id);
   const file = f.get("file"); if (!(file instanceof File) || !file.size) throw new Error("Choose a photo or PDF first");
-  if (file.size > 15 * 1024 * 1024) throw new Error("That file is over 15 MB");
+  if (file.size > MEDIA_LIMITS.pdf) throw new Error("That file is over 4 MB. Send a smaller one, or send it from your phone.");
   const byExt: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", pdf: "application/pdf" };
   const ext = file.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "", mime = byExt[ext] && (!file.type || file.type === byExt[ext]) ? byExt[ext] : "";
   if (!mime) throw new Error("Send a JPG, PNG or WebP photo, or a PDF");
@@ -136,7 +137,7 @@ export const sendChatMedia = async (id: string, _: P, f: FormData) => act(["hr",
 });
 export const sendChatProduct = async (id: string, _: P, f: FormData) => act(["hr", "sales", "orders"], async (s) => {
   await maySend(s, id);
-  const q = str(f, "product", 200); if (!q) throw new Error("Type a product name, SKU, slug or id");
+  const q = str(f, "product", 200); if (!q) throw new Error("Type a product name or part number");
   /* Named public fields only: cost and margin are never loaded for a customer message. */
   const fields = { slug: 1, name: 1, sku: 1, brand: 1, priceFils: 1, wasFils: 1, inStock: 1, trackStock: 1, stockQty: 1, lowStockAt: 1, showStockQty: 1, vatBpsOverride: 1, pricesIncludeVatOverride: 1, images: { $slice: 1 } } as const;
   let row: Product | null = null;
@@ -145,7 +146,7 @@ export const sendChatProduct = async (id: string, _: P, f: FormData) => act(["hr
   if (!row) {
     const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     const found = await products().find({ hidden: false, $or: [{ name: rx }, { sku: rx }] }, { projection: fields }).limit(3).toArray() as Product[];
-    if (!found.length) throw new Error("No live product matches that. Check the name, SKU or slug.");
+    if (!found.length) throw new Error("No product matches. Check the name or part number.");
     if (found.length > 1) throw new Error(`More than one product matches: ${found.map((x) => x.slug).join(", ")}. Type the exact slug.`);
     row = found[0]!;
   }
@@ -171,13 +172,12 @@ export const sendChatQuote = async (id: string, _: P, f: FormData) => act(["hr",
 /* ---- Create lead / task / follow-up from the chat ---- */
 export const createLeadFromChat = async (id: string, _: P, f: FormData) => act(["hr", "sales"], async (s) => {
   const c = await myChat(s, id), existing = await openLeadFor(c.customerId);
-  if (existing) return { msg: "This customer already has an open lead", href: `/admin/leads/${existing._id}/` };
+  if (existing) return { msg: "This customer already has an open enquiry", href: `/admin/leads/${existing._id}/` };
   const customer = await customers().findOne({ _id: c.customerId });
   const summary = str(f, "summary", 200) || c.lastText.slice(0, 200) || "WhatsApp enquiry";
-  const { leadId } = await createLead({ contact: { name: customer?.name || c.name, phone: c.phone, company: customer?.company ?? "", emirate: customer?.emirate ?? "" }, source: "whatsapp", summary, message: c.lastText });
-  const owner = c.ownerId ?? customer?.ownerId ?? (s.own ? s.id : null);
-  if (owner) await assignLead(leadId, owner, s.name, null).catch(() => null);
-  await audit(s, "Created lead from chat", id, { leadId }); return { msg: "Lead created", href: `/admin/leads/${leadId}/` };
+  const owner = c.ownerId ?? customer?.ownerId ?? (s.own ? s.id : null), keep = owner && (await staffWith("sales", "hr", "admin")).some((x) => x.id === owner);
+  const { leadId } = await createLead({ ...(keep && { keepFor: { id: owner, by: s.name } }), contact: { name: customer?.name || c.name, phone: c.phone, company: customer?.company ?? "", emirate: customer?.emirate ?? "" }, source: "whatsapp", summary, message: c.lastText });
+  await audit(s, "Made an enquiry from a chat", id, { leadId }); return { msg: "Enquiry added", href: `/admin/leads/${leadId}/` };
 });
 export const createTaskFromChat = async (id: string, _: P, f: FormData) => act(["hr", "sales", "orders"], async (s) => {
   const c = await myChat(s, id), title = str(f, "title", 200); if (!title) throw new Error("Write what needs doing");
@@ -195,7 +195,7 @@ export const createTaskFromChat = async (id: string, _: P, f: FormData) => act([
 });
 export const setChatFollowUp = async (id: string, _: P, f: FormData) => act(["hr", "sales"], async (s) => {
   const c = await myChat(s, id), lead = await openLeadFor(c.customerId);
-  if (!lead) throw new Error("Create a lead first, then set its follow-up");
+  if (!lead) throw new Error("Make an enquiry first, then set the follow-up");
   if (s.own && lead.ownerId !== s.id) throw new Denied();
   const day = str(f, "date"), at = day ? fromDay(day, str(f, "time") || "09:00") : null;
   if (day && !at) throw new Error("Choose a real date");

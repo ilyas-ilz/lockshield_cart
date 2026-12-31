@@ -6,10 +6,12 @@ import { validCostFils, validMarginBps, validVatBps } from "@/core/pricing";
 import { validQty } from "@/core/stock";
 import { hasSpecs } from "@/core/readiness";
 import type { PriceRow } from "@/core/prices-csv";
-import { col } from "../db";
+import { ObjectId } from "mongodb";
+import { col, inTransaction } from "../db";
 import type { Product } from "../types";
 import { brands, categories, categoryIds, products } from "./catalog";
 import { Conflict } from "./orders";
+import { movements } from "./stock";
 import { addRedirect, freeAddress } from "./content";
 export const NEEDS = { all: "All", low: "Low stock", out: "Out of stock", tracked: "Tracked stock", untracked: "Stock not tracked", price: "No price", photo: "No photo", sku: "No part number", brand: "No brand", specs: "No specs", text: "No description", hidden: "Hidden" } as const; export type Need = keyof typeof NEEDS;
 /* Data-quality gaps are counted on visible products only: a hidden product is not
@@ -66,9 +68,15 @@ const check = async (d: ProductInput, id: number | null, old?: string) => {
   if (d.trackStock && !validQty(d.stockQty)) throw new Error("Quantity on hand must be a whole number, 0 or more"); if (d.lowStockAt != null && !validQty(d.lowStockAt)) throw new Error("Low stock alert must be a whole number, 0 or more");
   if (!d.categoryIds.length) throw new Error("Choose at least one category"); if ((await categories().countDocuments({ _id: { $in: d.categoryIds } })) !== d.categoryIds.length) throw new Error("One of the categories no longer exists");
 };
-export async function saveProduct(id: number, version: number, d: ProductInput, by: string) {
+/** `stockWas` is the quantity the form opened with. Orders move stock while a form is open, so an untouched quantity is left out of the save, and a changed one is saved only when nobody moved it meanwhile. */
+export async function saveProduct(id: number, version: number, d: ProductInput, by: string, stockWas?: number | null) {
   const old = await products().findOne({ _id: id }); if (!old) throw new Error("Product not found"); await check(d, id, old.slug); const bs = await brandSlug(d.brand), edited = [...new Set([...(old.edited ?? []), ...(Object.keys(d) as (keyof ProductInput)[]).filter((k) => JSON.stringify(d[k]) !== JSON.stringify(old[k]))])];
-  const r = await products().updateOne({ _id: id, version }, { $set: { ...d, brandSlug: bs, brandGuessed: false, terms: searchTerms(d.name, d.sku, d.brand), edited, updatedAt: new Date() }, $inc: { version: 1 } }); if (!r.matchedCount) throw new Conflict("Someone else changed this product. Reload to see their version.");
+  const have = old.stockQty ?? null, both = !!d.trackStock && !!old.trackStock, untouched = both && stockWas !== undefined && d.stockQty === stockWas, { stockQty: _q, inStock: _i, ...rest } = d, moved = !!d.trackStock && !untouched && d.stockQty !== have;
+  if (both && !untouched && stockWas !== undefined && have !== stockWas) throw new Conflict(`Orders changed the stock of this product to ${have ?? 0} while you had it open. Reload, then change the quantity.`);
+  await inTransaction(async (s) => {
+    const r = await products().updateOne({ _id: id, version, ...(moved && { stockQty: have }) } as any, { $set: { ...(untouched ? rest : d), brandSlug: bs, brandGuessed: false, terms: searchTerms(d.name, d.sku, d.brand), edited, updatedAt: new Date() }, $inc: { version: 1 } }, { session: s }); if (!r.matchedCount) throw new Conflict("Someone else changed this product. Reload to see their version.");
+    if (moved) await movements().insertOne({ _id: new ObjectId().toString(), productId: id, delta: (d.stockQty ?? 0) - (have ?? 0), qtyAfter: d.stockQty ?? 0, kind: "manual", orderId: null, reason: "Product page", by, at: new Date() }, { session: s });
+  });
   if (old.slug !== d.slug) { await freeAddress(`product/${d.slug}`); await addRedirect(`product/${old.slug}`, `/product/${d.slug}/`, by); } return old;
 }
 export async function addProduct(d: ProductInput): Promise<number> {

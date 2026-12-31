@@ -44,7 +44,7 @@ export function periodFor(key: RangeKey, now = new Date()) {
 export const fillDays = (days: string[], rows: { day: string; n: number }[]) => { const m = new Map(rows.map((r) => [r.day, r.n])); return days.map((day) => ({ day, n: m.get(day) ?? 0 })); };
 /** Plain words for a change. No percentage when the period before was zero. */
 export function deltaText(now: number, before: number): string {
-  if (before === 0) return now === 0 ? "Same as the period before" : "▲ New — none in the period before";
+  if (before === 0) return now === 0 ? "Same as the period before" : "▲ None in the period before";
   if (now === before) return "Same as the period before";
   const pct = Math.round((Math.abs(now - before) / before) * 100);
   return now > before ? `▲ ${pct}% more than the period before` : `▼ ${pct}% less than the period before`;

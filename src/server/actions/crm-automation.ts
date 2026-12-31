@@ -12,14 +12,14 @@ function readRule(f: FormData): AutomationInput {
     kind: z.enum(ACTION_KINDS).parse(String(k)),
     value: String(values[i] ?? "").trim().slice(0, 1000),
     waitMinutes: Math.min(43_200, Math.max(0, Math.round(Number(waits[i]) || 0))) || undefined,
-  })).filter((a) => a.value || a.kind === "task");
+  }));
   const trigger = z.enum(TRIGGERS).parse(f.get("trigger"));
   const keyword = str(f, "keyword", 80);
   if (trigger === "inbound-keyword" && !keyword) throw new Error("Write the word or phrase that starts this rule");
-  if (!actions.length) throw new Error("Add at least one action with a value");
-  for (const a of actions) if (!a.value && a.kind !== "task") throw new Error(`Write a value for the "${a.kind}" action`);
+  if (!actions.length) throw new Error("Add at least one step");
+  actions.forEach((a, i) => { if (!a.value && a.kind !== "task") throw new Error(`Step ${i + 1} is empty. Fill it in or remove it.`); });
   return {
-    name: (() => { const n = str(f, "name", 100); if (n.length < 2) throw new Error("Give the automation a name"); return n; })(),
+    name: (() => { const n = str(f, "name", 100); if (n.length < 2) throw new Error("Give it a name"); return n; })(),
     enabled: f.get("enabled") === "on",
     trigger, keyword,
     noReplyMinutes: Math.min(10_080, Math.max(1, Math.round(Number(f.get("noReplyMinutes")) || 30))),
@@ -32,19 +32,19 @@ export const saveAutomationAction = async (id: string | null, _: P, f: FormData)
   const rule = readRule(f);
   if (f.get("mode") === "dry") {
     const r = dryRunAutomation(rule, { trigger: rule.trigger, text: str(f, "sampleText", 500), tags: str(f, "sampleTags", 200).split(",").map((t) => t.trim().toLowerCase()).filter(Boolean), source: str(f, "sampleSource", 40) || undefined, stage: str(f, "sampleStage", 40) || rule.stage || undefined, orderStatus: str(f, "sampleOrderStatus", 40) || rule.orderStatus || undefined, waitingMinutes: Number(f.get("sampleWaiting")) || rule.noReplyMinutes });
-    return r.matched ? `Dry run: this sample WOULD start the rule — ${r.would.join("; ")}. Nothing was changed.` : "Dry run: this sample would NOT start the rule. Nothing was changed.";
+    return r.matched ? `This example starts it: ${r.would.join("; ")}. Nothing was changed.` : "This example does not start it. Nothing was changed.";
   }
   const saved = await saveAutomation(id, rule, s.name);
-  await audit(s, id ? "Edited automation" : "Created automation", saved, { name: rule.name, trigger: rule.trigger, actions: rule.actions.map((a) => a.kind), enabled: rule.enabled });
-  return { msg: id ? "Automation saved" : "Automation created", href: "/admin/automations/" };
+  await audit(s, id ? "Changed an automatic action" : "Created an automatic action", saved, { name: rule.name, trigger: rule.trigger, actions: rule.actions.map((a) => a.kind), enabled: rule.enabled });
+  return { msg: id ? "Changes saved" : "Automatic action saved", href: "/admin/automations/" };
 });
 export const toggleAutomationAction = async (id: string, enabled: boolean, _: P, _f: FormData) => act(["hr"], async (s) => {
-  await setAutomationEnabled(id, enabled);
-  await audit(s, enabled ? "Switched automation on" : "Switched automation off", id);
-  return enabled ? "Automation is on" : "Automation is off. Waited actions were cancelled.";
+  enabled = enabled === true; await setAutomationEnabled(id, enabled);
+  await audit(s, enabled ? "Switched an automatic action on" : "Switched an automatic action off", id);
+  return enabled ? "Switched on" : "Switched off. Steps that were waiting are cancelled.";
 });
 export const deleteAutomationAction = async (id: string, _: P, _f: FormData) => act(["hr"], async (s) => {
   await deleteAutomation(id);
-  await audit(s, "Deleted automation", id);
-  return "Automation deleted";
+  await audit(s, "Deleted an automatic action", id);
+  return "Deleted";
 });

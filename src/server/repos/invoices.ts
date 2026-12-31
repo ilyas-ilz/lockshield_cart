@@ -10,7 +10,7 @@ export const invoices = () => col<Invoice>("invoices");
 const money = (lines: Line[], i: { vatBps: number; pricesIncludeVat: boolean }) => { const t = invoiceTotals(lines, i.vatBps, i.pricesIncludeVat); return { netFils: t.netFils, vatFils: t.vatFils, totalFils: t.totalFils }; };
 /** One open invoice per order. Pressing the button again opens the same draft. */
 export async function invoiceFromOrder(orderId: string, by: string): Promise<Invoice> {
-  const o = await orders().findOne({ _id: new ObjectId(orderId) }); if (!o) throw new Error("Order not found"); if (o.totals.needsQuote) throw new Error("Add a price to every line of the order first"); if (o.status === "Cancelled") throw new Error("This order is cancelled");
+  const o = await orders().findOne({ _id: new ObjectId(orderId) }); if (!o) throw new Error("Order not found"); if (o.totals.needsQuote) throw new Error("Add a price to every line of the order first"); if (o.status === "Cancelled") throw new Error("This order is cancelled"); if (o.status === "New") throw new Error("Confirm the order first. Until then its products and prices can still change.");
   /* Delivery keeps the VAT basis snapshotted on the order totals; old orders have none and fall
      back to the shop default when the draft is made. Line VAT snapshots carry over as they are. */
   const lines: Line[] = [...o.lines, ...(o.totals.deliveryFils ? [{ productId: null, slug: null, name: "Delivery", sku: null, imageKey: null, qty: 1, unitFils: o.totals.deliveryFils, vatBps: o.totals.vatBps, pricesIncludeVat: o.totals.pricesIncludeVat }] : [])];
@@ -31,7 +31,7 @@ export async function issueInvoice(id: string, version: number, officialNo: stri
   if (await invoices().findOne({ officialNo, _id: { $ne: v._id } })) throw new Error("This official number is already on another invoice"); const r = await invoices().updateOne({ _id: v._id, version, status: "Draft" }, { $set: { status: "Issued", officialNo, updatedAt: new Date() }, $inc: { version: 1 } }); if (!r.modifiedCount) throw new Conflict(); await log({ customerId: v.customerId, kind: "invoice", title: `Invoice ${officialNo} issued`, by });
 }
 export async function addPayment(id: string, amountFils: number, method: string, at: Date, by: string) {
-  const v = await find(id); if (v.status !== "Issued") throw new Error("Issue the invoice before recording a payment"); if (amountFils < 1) throw new Error("Enter the amount received"); const left = v.totalFils - paidFils(v.payments); if (amountFils > left) throw new Error("This is more than the amount still open");
+  const v = await find(id); if (v.creditOf) throw new Error("A credit note does not take payments"); if (v.status !== "Issued") throw new Error("Issue the invoice before recording a payment"); if (amountFils < 1) throw new Error("Enter the amount received"); const left = v.totalFils - paidFils(v.payments); if (amountFils > left) throw new Error("This is more than the amount still open");
   const p = { id: randomUUID(), amountFils, method, at, by }, r = await invoices().updateOne({ _id: v._id, version: v.version }, { $push: { payments: p }, $inc: { version: 1 }, $set: { updatedAt: new Date() } }); if (!r.modifiedCount) throw new Conflict(); if (v.orderId) await orders().updateOne({ _id: v.orderId }, { $push: { payments: p } }); await log({ customerId: v.customerId, kind: "invoice", title: `Payment received for ${v.officialNo}`, text: method, by });
 }
 /** An issued invoice is never edited. A credit note cancels it in full, and a new draft can follow. */

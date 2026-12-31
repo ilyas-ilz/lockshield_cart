@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ShieldCheck, SlidersHorizontal } from "lucide-react";
 import type { Facets } from "@/core/list-filters";
 import { shortGroup } from "@/core/shelf";

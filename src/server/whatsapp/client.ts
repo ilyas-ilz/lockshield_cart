@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { ObjectId } from "mongodb";
 import sharp from "sharp";
-import { canReplyFreely, applyMessage } from "@/core/conversation";
+import { canReplyFreely } from "@/core/conversation";
 import { env } from "@/env";
 import type { Conversation, Message } from "../crm-types";
 import { getObject, putObject } from "../media";
-import { conversations, messages } from "../repos/conversations";
+import { conversations, markSent, messages } from "../repos/conversations";
 import { markReplied } from "../repos/leads";
-import { leads, upsertCustomer } from "../repos/people";
+import { customers, leads, upsertCustomer } from "../repos/people";
 import { looksLike } from "../upload";
 const API = "https://graph.facebook.com/v24.0";
 export const waReady = () => !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID);
@@ -24,14 +24,16 @@ async function post(c: Conversation, m: Message, payload: Record<string, unknown
   if (!r.ok || !j.messages?.[0]?.id) { const error = String(j.error?.error_user_msg ?? j.error?.message ?? "Refused").slice(0, 300); await messages().updateOne({ _id: m._id }, { $set: { status: "failed", error } }); throw new Error(`WhatsApp refused the message: ${error}`); }
   const waId = j.messages[0].id;
   await messages().updateOne({ _id: m._id }, { $set: { status: "sent", waId } });
-  const now = await conversations().findOne({ _id: c._id });
-  if (now) await conversations().updateOne({ _id: c._id }, { $set: { ...applyMessage(now, { direction: "out", at: m.at }), lastText: lastText.slice(0, 200), updatedAt: m.at, status: "pending", snoozedUntil: null, lastReadAt: m.at } });
+  await markSent(c._id, m.at, { lastText: lastText.slice(0, 200), status: "pending", snoozedUntil: null, lastReadAt: m.at });
   const l = await leads().findOne({ customerId: c.customerId, stage: { $in: ["New", "Contacted", "Quoted"] } }, { sort: { createdAt: -1 } }); if (l) await markReplied(l._id, m.by ?? "Staff", lastText.slice(0, 300));
   return { messageId: String(m._id), waId, conversationId: String(c._id) };
 }
+/** The last gate before anything leaves: a customer who replied STOP gets nothing, whichever screen or rule asked. */
+async function notStopped(c: Conversation) { if (await customers().findOne({ _id: c.customerId, "consent.whatsapp": "opted-out" }, { projection: { _id: 1 } })) throw new Error("This customer replied STOP. Do not message them until they reply START."); }
 async function sendTo(c: Conversation, by: string, text: string, payload: Record<string, unknown>, free: boolean, extra: Partial<Message> = {}): Promise<SendResult> {
   if (!waReady()) throw new Error("WhatsApp is not connected yet. Use the WhatsApp button to reply from your phone.");
   if (free && !canReplyFreely(c, new Date())) throw new Error("The customer last wrote more than 24 hours ago. Choose an approved template.");
+  await notStopped(c);
   const m: Message = { _id: new ObjectId(), conversationId: c._id, waId: null, direction: "out", kind: free ? "text" : "template", text, mediaKey: null, status: "sending", error: null, by, at: new Date(), ...extra };
   await messages().insertOne(m);
   return post(c, m, payload, text);
@@ -54,7 +56,7 @@ const blanks = (t: string) => new Set(t.match(/\{\{\d+\}\}/g) ?? []).size;
 export async function templates(): Promise<Template[]> {
   if (!waReady() || !env.WHATSAPP_BUSINESS_ID) return [];
   try {
-    const r = await fetch(`${API}/${env.WHATSAPP_BUSINESS_ID}/message_templates?status=APPROVED&limit=50`, { headers: auth(), next: { revalidate: 600 }, signal: AbortSignal.timeout(8000) });
+    const r = await fetch(`${API}/${env.WHATSAPP_BUSINESS_ID}/message_templates?status=APPROVED&limit=250`, { headers: auth(), next: { revalidate: 600 }, signal: AbortSignal.timeout(8000) });
     const j = (await r.json()) as { data?: { name: string; language: string; category?: string; components?: RawComponent[] }[] };
     return (j.data ?? []).map((t) => {
       const comps = t.components ?? [], body = comps.find((c) => c.type === "BODY")?.text ?? "", head = comps.find((c) => c.type === "HEADER"), foot = comps.find((c) => c.type === "FOOTER")?.text ?? "";
@@ -63,6 +65,8 @@ export async function templates(): Promise<Template[]> {
     });
   } catch { return []; }
 }
+/** Broadcasts and automations fill only the blanks in the text. Templates that also need a file, heading or button value are sent from a chat. */
+export const plainTemplate = (t: Template) => (!t.header || (t.header.format === "TEXT" && !t.header.vars)) && t.buttons.every((b) => !b.vars);
 function templatePayload(t: Template, given: string[] | TemplateVars) {
   const v: TemplateVars = Array.isArray(given) ? { body: given } : given;
   const body = v.body ?? [], head = v.header ?? [], btns = v.buttons ?? [], dynamic = t.buttons.filter((b) => b.vars > 0);
@@ -114,14 +118,15 @@ export async function sendTemplateToPhone(phone: string, by: string, name: strin
 }
 
 /* ---- Outbound media: JPG/PNG/WebP photo or PDF, stored private, uploaded to Meta ---- */
-export const MEDIA_LIMITS = { image: 5 * 1024 * 1024, pdf: 15 * 1024 * 1024 } as const;
+/** The hosting accepts requests up to 4.5 MB, so a bigger file would only fail half-way. */
+export const MEDIA_LIMITS = { image: 4 * 1024 * 1024, pdf: 4 * 1024 * 1024 } as const;
 const MIME_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
 export type OutMedia = { buffer: Buffer; mime: string; filename: string; caption?: string };
 export function checkOutMedia(m: OutMedia): { ext: string; kind: "image" | "document" } {
   const ext = MIME_EXT[m.mime]; if (!ext) throw new Error("Send a JPG, PNG or WebP photo, or a PDF");
   const kind = m.mime === "application/pdf" ? "document" : "image", limit = kind === "document" ? MEDIA_LIMITS.pdf : MEDIA_LIMITS.image;
   if (!m.buffer.length) throw new Error("That file is empty");
-  if (m.buffer.length > limit) throw new Error(kind === "document" ? "That PDF is over 15 MB" : "That photo is over 5 MB");
+  if (m.buffer.length > limit) throw new Error(kind === "document" ? "That PDF is over 4 MB" : "That photo is over 4 MB");
   if (!looksLike(ext, m.buffer)) throw new Error("That file does not look like the photo or PDF it claims to be");
   return { ext, kind };
 }
@@ -145,6 +150,7 @@ export async function sendMedia(id: string, by: string, media: OutMedia, opts: S
   const c = await conversations().findOne({ _id: new ObjectId(id) }); if (!c) throw new Error("Chat not found");
   if (!waReady()) throw new Error("WhatsApp is not connected yet. Use the WhatsApp button to reply from your phone.");
   if (!canReplyFreely(c, new Date())) throw new Error("The customer last wrote more than 24 hours ago. Choose an approved template.");
+  await notStopped(c);
   const { ext, kind } = checkOutMedia(media), caption = (media.caption ?? "").trim().slice(0, 1024), filename = safeName(media.filename, ext);
   const key = `private/chat/${randomBytes(16).toString("hex")}.${ext}`;
   const m: Message = { _id: new ObjectId(), conversationId: c._id, waId: null, direction: "out", kind, text: caption, mediaKey: key, mediaName: filename, mime: media.mime, status: "sending", error: null, by, at: new Date(), broadcastId: oidOrNull(opts.broadcastId), automationId: oidOrNull(opts.automationId) };
@@ -180,5 +186,12 @@ export async function saveMedia(messageId: string, mediaId: string) {
   const i = (await (await fetch(`${API}/${mediaId}`, { headers: auth(), signal: AbortSignal.timeout(10_000) })).json()) as { url?: string; file_size?: number; mime_type?: string };
   if (!i.url || !new URL(i.url).hostname.endsWith(".fbsbx.com") || (i.file_size ?? 0) > 25e6) return;
   const f = await fetch(i.url, { headers: auth(), signal: AbortSignal.timeout(20_000) }), mime = String(i.mime_type ?? "").split(";")[0]!; if (!f.ok) return;
-  const key = `private/chat/${randomBytes(16).toString("hex")}.${EXT[mime] ?? "bin"}`; await putObject(key, Buffer.from(await f.arrayBuffer()), EXT[mime] ? mime : "application/octet-stream"); await messages().updateOne({ _id: new ObjectId(messageId) }, { $set: { mediaKey: key, mime } });
+  const key = `private/chat/${randomBytes(16).toString("hex")}.${EXT[mime] ?? "bin"}`; await putObject(key, Buffer.from(await f.arrayBuffer()), EXT[mime] ? mime : "application/octet-stream"); await messages().updateOne({ _id: new ObjectId(messageId) }, { $set: { mediaKey: key, mime }, $unset: { mediaId: "" } });
+}
+/** Files whose first download failed. WhatsApp keeps them for a while, so they are tried again for three days. */
+export async function retryMedia(now = new Date()) {
+  if (!env.WHATSAPP_TOKEN) return 0; let n = 0;
+  for (const m of await messages().find({ mediaId: { $type: "string" }, at: { $gte: new Date(now.getTime() - 3 * 86_400_000), $lt: new Date(now.getTime() - 5 * 60_000) } }, { projection: { mediaId: 1 } }).sort({ at: -1 }).limit(10).toArray())
+    await saveMedia(String(m._id), m.mediaId!).then(() => { n++; }, (e) => console.error("Media not saved", (e as Error).message));
+  return n;
 }

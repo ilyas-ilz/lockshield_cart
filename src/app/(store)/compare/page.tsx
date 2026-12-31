@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { CheckCircle2, Clock3, FileText, MessageCircle, Scale, X } from "lucide-react";
 import { Crumbs } from "@/components/store/bits";
 import { AddButton } from "@/components/store/cart-bits";

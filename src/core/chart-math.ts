@@ -15,7 +15,8 @@ export function smoothPath(pts: Pt[]): string {
     const p0 = pts[Math.max(0, i - 1)]!, p1 = pts[i]!, p2 = pts[i + 1]!, p3 = pts[Math.min(pts.length - 1, i + 2)]!;
     const c1x = p1.x + (p2.x - p0.x) / 6, c1y = p1.y + (p2.y - p0.y) / 6;
     const c2x = p2.x - (p3.x - p1.x) / 6, c2y = p2.y - (p3.y - p1.y) / 6;
-    d += ` C ${r(c1x)} ${r(c1y)}, ${r(c2x)} ${r(c2y)}, ${r(p2.x)} ${r(p2.y)}`;
+    const lo = Math.min(p1.y, p2.y), hi = Math.max(p1.y, p2.y), keep = (y: number) => Math.max(lo, Math.min(hi, y)); // never swings past its two days, so a chart cannot dip below zero
+    d += ` C ${r(c1x)} ${r(keep(c1y))}, ${r(c2x)} ${r(keep(c2y))}, ${r(p2.x)} ${r(p2.y)}`;
   }
   return d;
 }

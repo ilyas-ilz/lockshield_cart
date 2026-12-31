@@ -6,7 +6,7 @@ export const canMove = (from: OrderStatus, to: OrderStatus) => MOVES[from].inclu
 export const nextStatus = (s: OrderStatus) => MOVES[s];
 export const TASK_STATUS = ["To do", "Doing", "Waiting on someone", "Done"] as const; export type TaskStatus = (typeof TASK_STATUS)[number];
 export const ROLES = ["admin", "hr", "sales", "orders", "accounts", "catalogue"] as const; export type Role = (typeof ROLES)[number];
-export const ROLE_NAMES: Record<Role, string> = { admin: "Admin", hr: "HR and lead manager", sales: "Sales", orders: "Orders", accounts: "Accounts", catalogue: "Catalogue" };
+export const ROLE_NAMES: Record<Role, string> = { admin: "Admin", hr: "HR and enquiries", sales: "Sales", orders: "Orders", accounts: "Accounts", catalogue: "Catalogue" };
 export const EMIRATES = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"] as const;
 export const LOST_REASONS = ["Price too high", "No reply after 3 tries", "Out of stock", "Bought elsewhere", "Not a real enquiry", "Other"] as const;
 

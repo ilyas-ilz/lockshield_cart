@@ -12,7 +12,8 @@ import { col, inTransaction, nextNumber } from "../db";
 import { products } from "./catalog";
 import { adjustForOrderEdit, releaseForOrder, reserveForOrder } from "./stock";
 import { announce, insertLead } from "./leads";
-import { log, notify, staffWith } from "./people";
+import { customers, log, notify, staffWith } from "./people";
+import { later } from "../later";
 export const orders = () => col<Order>("orders");
 /** Delivery fee is unknown until the owner sets one, so it is confirmed with the order and not guessed. */
 export const priceRules = (s: Settings): PriceRules => ({ vatBps: s.vatBps, pricesIncludeVat: s.pricesIncludeVat, freeDeliveryFromFils: s.freeDeliveryFromFils, deliveryFils: s.deliveryFils ?? 0 });
@@ -24,7 +25,8 @@ export const lineSum = (l: Line[]) => l.map((x) => ({ productId: x.productId ?? 
     Lines that already have a snapshot keep it, so editing an old order/quote never reprices its VAT. */
 export const stampVat = (lines: Line[], s: Pick<Settings, "vatBps" | "pricesIncludeVat">): Line[] => lines.map((l) => ({ ...l, vatBps: l.vatBps ?? s.vatBps, pricesIncludeVat: l.pricesIncludeVat ?? s.pricesIncludeVat }));
 export async function linesFor(items: { id: number; qty: number }[], session?: ClientSession): Promise<Line[]> {
-  const [rows, s] = await Promise.all([products().find({ _id: { $in: items.map((i) => i.id) }, hidden: false }, { projection: { slug: 1, name: 1, sku: 1, priceFils: 1, vatBpsOverride: 1, pricesIncludeVatOverride: 1, images: { $slice: 1 } }, session }).toArray(), readSettings(session)]);
+  /* One after the other: a transaction cannot start with two questions at the same time. */
+  const s = await readSettings(session), rows = await products().find({ _id: { $in: items.map((i) => i.id) }, hidden: false }, { projection: { slug: 1, name: 1, sku: 1, priceFils: 1, vatBpsOverride: 1, pricesIncludeVatOverride: 1, images: { $slice: 1 } }, session }).toArray();
   return items.flatMap((i) => { const p = rows.find((r) => r._id === i.id); if (!p) return []; const v = effectiveVat(p, s); return [{ productId: p._id, slug: p.slug, name: p.name, sku: p.sku, imageKey: p.images[0]?.key ?? null, qty: i.qty, unitFils: p.priceFils, vatBps: v.vatBps, pricesIncludeVat: v.pricesIncludeVat }]; });
 }
 /** Alerts the people who prepare orders. A failed alert never loses the order. */
@@ -34,6 +36,7 @@ export type Placed = { order: Order; repeat: boolean } | { changed: true; totalF
 export async function placeOrder(i: { key: string; items: { id: number; qty: number }[]; contact: Contact; seenFils: number; attribution?: Attribution }): Promise<Placed> {
   const old = await orders().findOne({ key: i.key }); if (old) return { order: old, repeat: true };
   try {
+    const known = await customers().findOne({ $or: [{ phone: i.contact.phone }, { mergedPhones: i.contact.phone }] }, { projection: { _id: 1 } });
     const r = await inTransaction(async (s) => {
       const lines = await linesFor(i.items, s); if (!lines.length) throw new Error("Your cart is empty");
       const totals = totalsFor(lines, await readSettings(s)); if (totals.totalFils !== i.seenFils) return { changed: true as const, totalFils: totals.totalFils };
@@ -45,7 +48,13 @@ export async function placeOrder(i: { key: string; items: { id: number; qty: num
       return { order, repeat: false, lead };
     });
     if ("changed" in r) return r;
-    await announce(r.lead); await tellOrders(r.order); return { order: r.order, repeat: false };
+    await announce(r.lead); await tellOrders(r.order);
+    later("Automation failed", async () => {
+      const { runAutomations } = await import("./automations"), customerId = String(r.lead.customerId);
+      if (!known) await runAutomations({ trigger: "new-contact", eventId: `customer:${customerId}`, customerId, source: "checkout" });
+      await runAutomations({ trigger: "new-lead", eventId: `lead:${r.lead._id}`, leadId: String(r.lead._id), customerId, orderId: String(r.order._id), source: "checkout" });
+    });
+    return { order: r.order, repeat: false };
   } catch (e) {
     if ((e as { code?: number }).code === 11000) { const o = await orders().findOne({ key: i.key }); if (o) return { order: o, repeat: true }; }
     throw e;
@@ -65,13 +74,13 @@ export async function moveOrder(id: string, version: number, to: OrderStatus, st
      un-cancel (Cancelled -> New) re-reserves and blocks if stock is gone.
      Confirm/Preparing/Delivered never touch stock again (already reserved at creation). */
   const r = await inTransaction(async (s) => {
-    if (to === "Cancelled") await releaseForOrder(o._id, o.lines, staff.name, s);
+    if (to === "Cancelled") await releaseForOrder(o._id, staff.name, s);
     if (o.status === "Cancelled" && to === "New") await reserveForOrder(o._id, o.lines, staff.name, s);
     return changeOrder(id, version, staff.name, `Moved to ${to}`, { status: to, handlerId: o.handlerId ?? staff.id, stockReserved: to !== "Cancelled" }, s);
   });
   if (to === "Confirmed" && o.leadId) await col<any>("leads").updateOne({ _id: o.leadId, stage: { $ne: "Lost" } }, { $set: { stage: "Won", waitingSince: null, updatedAt: new Date() } });
   /* Cancelling closes a still-open linked lead, so it stops waiting on the desk and in the inbox. A Won lead is left alone: the sale happened, only this order was cancelled. No lost reason is invented. */
-  if (to === "Cancelled" && o.leadId) { const closed = await col<any>("leads").updateOne({ _id: o.leadId, stage: { $in: ["New", "Contacted", "Quoted"] } }, { $set: { stage: "Lost", waitingSince: null, followUpAt: null, updatedAt: new Date() } }); if (closed.modifiedCount) await log({ customerId: o.customerId, leadId: o.leadId, kind: "stage", title: `Lead closed: order ${o.no} was cancelled`, by: staff.name }); }
+  if (to === "Cancelled" && o.leadId) { const closed = await col<any>("leads").updateOne({ _id: o.leadId, stage: { $in: ["New", "Contacted", "Quoted"] } }, { $set: { stage: "Lost", waitingSince: null, followUpAt: null, updatedAt: new Date() } }); if (closed.modifiedCount) await log({ customerId: o.customerId, leadId: o.leadId, kind: "stage", title: `Enquiry closed: order ${o.no} was cancelled`, by: staff.name }); }
   await log({ customerId: o.customerId, leadId: o.leadId, kind: to === "Delivered" ? "delivery" : "order", title: `Order ${o.no}: ${to}`, by: staff.name });
   return r;
 }

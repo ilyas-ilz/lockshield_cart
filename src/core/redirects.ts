@@ -9,4 +9,4 @@ export function planRedirect(from: string, to: string, map: ReadonlyMap<string, 
   for (const [k, v] of map) if (k !== f && v.startsWith("/") && bare(v) === f) out.set(k, end); return out;
 }
 /** First parts of addresses the site itself uses. */
-export const RESERVED = new Set(["home", "shop", "blog", "cart", "checkout", "product", "product-category", "product-tag", "brand", "order", "admin", "api", "preview", "quote", "media", "offline", "wp-admin", "wp-content", "wp-json", "sitemap", "robots", "feed"]);
+export const RESERVED = new Set(["home", "shop", "blog", "cart", "checkout", "product", "product-category", "product-tag", "brand", "order", "admin", "api", "preview", "quote", "media", "offline", "compare", "sitemaps", "pwa", "wp-admin", "wp-content", "wp-json", "sitemap", "robots", "feed"]);

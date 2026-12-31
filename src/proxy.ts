@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { csp } from "@/core/csp";
 import { bare, endOf } from "@/core/redirects";
 import { imageUrl } from "@/core/media-url";
+import { counter, visitorKey } from "@/core/visitor";
 import { env, isLiveDomain } from "@/env";
 import { col } from "@/server/db";
 let map = new Map<string, string>(), until = 0, loading: Promise<void> | null = null;
@@ -14,9 +15,17 @@ function guarded(req: NextRequest) {
   const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("base64"), policy = csp({ nonce, dev: process.env.NODE_ENV === "development", https: env.SITE_URL.startsWith("https://"), media: env.MEDIA_BASE_URL, storage: env.R2_ENDPOINT });
   const h = new Headers(req.headers); h.set("Content-Security-Policy", policy); const r = NextResponse.next({ request: { headers: h } }); r.headers.set("Content-Security-Policy", policy); r.headers.set("X-Robots-Tag", "noindex, nofollow"); return r;
 }
+/** Nobody gets an endless supply of pages. Lists, orders and quotations are worked out fresh for each visit, so they have the lower limit. A person never comes near these numbers. */
+const FRESH = /^\/(shop|product-category|order|quote|api)(\/|$)/, all = counter(900, 60_000), fresh = counter(150, 60_000), staffPages = counter(900, 60_000);
+function tooFast(req: NextRequest, path: string) {
+  if (/^\/api\/(whatsapp|cron)\//.test(path)) return false; /* these prove who they are with a signature or a secret */
+  const who = visitorKey(req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0] ?? "local");
+  return /^\/admin(\/|$)/.test(path) ? !staffPages(who) : !all(who) || (FRESH.test(path) && !fresh(who));
+}
 /** Every old or untidy address reaches its page in one permanent step. */
 export async function proxy(req: NextRequest) {
   const u = req.nextUrl, path = u.pathname, pass = () => { const r = NextResponse.next(); if (!isLiveDomain) r.headers.set("X-Robots-Tag", "noindex, nofollow"); return r; }, go = (to: string, keep = true, away = false) => { const t = new URL(to, req.url); if (!away && t.host !== new URL(req.url).host) return pass(); if (keep) u.searchParams.forEach((v, k) => { if (k !== "_rsc" && !t.searchParams.has(k)) t.searchParams.set(k, v); }); return NextResponse.redirect(t, 301); };
+  if (tooFast(req, path)) return new NextResponse("Too many requests. Please wait a minute and try again.", { status: 429, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
   const staff = /^\/(admin|preview)(\/|$)/.test(path); try { decodeURI(path); } catch { return new NextResponse("This address cannot be read", { status: 400 }); }
   if (req.method !== "GET" && req.method !== "HEAD") return staff ? guarded(req) : pass();
   if (/^\/api(\/|$)/.test(path)) return pass();

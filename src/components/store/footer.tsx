@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronDown, Clock, MapPin, MessageCircle, Phone } from "lucide-react";
 import { InstallButton } from "../ui/pwa";
 import { getSettings } from "@/server/cached";

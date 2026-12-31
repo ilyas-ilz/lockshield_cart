@@ -31,7 +31,7 @@ describe("dashboard numbers in plain words", () => {
     expect(deltaText(15, 10)).toBe("▲ 50% more than the period before");
     expect(deltaText(5, 10)).toBe("▼ 50% less than the period before");
     expect(deltaText(10, 10)).toBe("Same as the period before");
-    expect(deltaText(3, 0)).toBe("▲ New — none in the period before");
+    expect(deltaText(3, 0)).toBe("▲ None in the period before");
     expect(deltaText(0, 0)).toBe("Same as the period before");
     expect(deltaText(0, 4)).toBe("▼ 100% less than the period before");
   });

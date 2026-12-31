@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { Group } from "@/server/cached";
 import { Pic } from "../ui/pic";
 const T = ["bg-sky", "bg-peach", "bg-mint", "bg-sand"];

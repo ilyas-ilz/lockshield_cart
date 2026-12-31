@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Fragment } from "react";
 import { ArrowRight, ArrowUpRight, FileCheck2, FileUp, Mail, MapPin, MessageCircle, Phone, RefreshCw, ShieldCheck, Wrench } from "lucide-react";
 import { text } from "@/core/html";
