@@ -61,16 +61,18 @@ export function Connections() {
       {mediaMismatch && <p className="mb-2 rounded-lg bg-warnt px-3 py-2 text-[.9375rem]"><Code>MEDIA_BASE_URL</Code> and <Code>NEXT_PUBLIC_MEDIA_BASE_URL</Code> are set to different addresses. Make them the same value, then redeploy, or some pictures will break.</p>}
       <Names names={["R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "MEDIA_BASE_URL", "NEXT_PUBLIC_MEDIA_BASE_URL"]} /><Where />
     </Connection>
-    <Connection label="Email (SMTP)" note="Quotations, invoices and staff password reset links" missing={smtp} total={5}>
+    <Connection label="Email (SMTP)" note="New order/enquiry alerts, quotations, invoices and staff password reset links" missing={smtp} total={5}>
       <Steps items={[
         <>Use the mailbox the shop sends from, for example <Code>sales@lockshieldcart.com</Code>. Your mail host (Google Workspace, Microsoft 365, Zoho, or the domain host) shows its SMTP host, port and sign-in name in its mail settings.</>,
         <>Port <Code>465</Code> means secure connection from the start. Port <Code>587</Code> upgrades with STARTTLS. Leave <Code>SMTP_SECURE</Code> empty unless your host says otherwise; the site refuses to send the password without encryption.</>,
         <>If the mailbox uses two-step sign-in, create an <strong>app password</strong> for this website and use that as <Code>SMTP_PASS</Code>. Never use the main mailbox password, and never paste it into chat.</>,
         <><Code>SMTP_FROM</Code> is what customers see, for example <Code>Lock Shield Cart &lt;sales@lockshieldcart.com&gt;</Code>. It must be an address the mailbox is allowed to send as.</>,
         <>For mail to reach inboxes, the domain needs <strong>SPF, DKIM and DMARC</strong> records in DNS, set up with the mail host. Without them, quotations and invoices land in spam.</>,
+        <>New website orders and enquiries email the shop automatically, and the customer gets a confirmation if they gave an email. Alerts go to <Code>ORDER_NOTIFY_EMAIL</Code> if set, otherwise to the <Code>SMTP_FROM</Code> address. Set <Code>ORDER_NOTIFY_EMAIL</Code> when a different inbox should receive order alerts.</>,
         <>After setting the names and redeploying, press <strong>Send test email</strong>. It sends a real email to your own staff address.</>,
       ]} />
-      <Names names={["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE"]} />
+      <Names names={["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE", "ORDER_NOTIFY_EMAIL"]} />
+      <p className="mt-1.5 text-sm text-mut"><Code>ORDER_NOTIFY_EMAIL</Code> is optional: empty means order/enquiry alerts go to the <Code>SMTP_FROM</Code> address{env.ORDER_NOTIFY_EMAIL ? "." : " (not set yet)."}</p>
       <p className="mt-1.5 text-sm text-mut"><Code>SMTP_SECURE</Code> is optional: <Code>true</Code> for port 465, <Code>false</Code> for STARTTLS ports. Empty means the site works it out from the port.</p>
       <div className="mt-3"><ActButton action={testEmail} ask={{ title: "Send a test email?", text: "A real test email goes to your own staff address.", yes: "Send test email", no: "Cancel" }} className="btn btn-soft"><Mail size={18} aria-hidden />Send test email</ActButton></div>
       <Where />
@@ -80,7 +82,8 @@ export function Connections() {
         <>Open <Ext href="https://dash.cloudflare.com/?to=/:account/turnstile">Cloudflare Turnstile</Ext> (Dashboard, Turnstile, Add widget). You do not need the domain DNS in Cloudflare for this.</>,
         <>Name the widget e.g. Lock Shield Cart. Add hostnames <Code>www.lockshieldcart.com</Code>, <Code>lockshieldcart.com</Code> and <Code>localhost</Code> for local testing. Choose Managed mode.</>,
         <>Cloudflare gives two keys. The <strong>Site Key is public</strong>, the form shows it to browsers. The <strong>Secret Key is private</strong>, never share it.</>,
-        <>Put both names below in Vercel (and local <Code>.env</Code> for localhost), redeploy / restart, then open a quote or contact form: the Turnstile box should appear above the send button. Both keys are needed: the site key alone shows the box without checking, secret alone checks without a box.</>,
+        <>Put both names below in Vercel (and local <Code>.env</Code> for localhost), redeploy / restart, then open a quote or contact form: the Turnstile box should appear above the send button. Both keys are needed together. If one is missing in production, forms are treated as unverified: capped per connection/phone/email and spam-scored, and suspicious enquiries/orders are held for staff instead of emailing or reserving stock.</>,
+        <>Built in even without Turnstile: honeypot, fill-time, per-IP/phone/email rate limits, duplicate keys, link/keyword/disposable-email scoring, single-use BOQ upload tickets. Verify after redeploy: send a real test enquiry (should arrive + email), then check Enquiries for any held possible-spam items.</>,
       ]} />
       <Names names={["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"]} /><Where />
     </Connection>

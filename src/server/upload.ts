@@ -5,10 +5,13 @@ export const FILE_TYPES: Record<string, string> = { pdf: "application/pdf", xlsx
 export const extOf = (name: string) => name.toLowerCase().match(/\.([a-z0-9]{2,5})$/)?.[1] ?? "";
 const sign = (s: string) => createHmac("sha256", env.BETTER_AUTH_SECRET).update("upload:" + s).digest("base64url");
 /** A ticket proves this server chose the file name, so nobody can attach someone else's file. */
-export function newTicket(ext: string) { const key = `private/boq/${new Date().toISOString().slice(0, 7)}/${randomBytes(16).toString("hex")}.${ext}`, exp = Date.now() + 3600_000; return { key, ticket: `${key}|${exp}|${sign(`${key}|${exp}`)}` }; }
-export function readTicket(t: string): string | null {
-  const [key, exp, mac] = t.split("|"); if (!key || !exp || !mac) return null;
-  const want = sign(`${key}|${exp}`); if (mac.length !== want.length || !timingSafeEqual(Buffer.from(mac), Buffer.from(want))) return null;
+const bindHash = (bind?: string) => bind ? createHmac("sha256", env.BETTER_AUTH_SECRET).update("bind:" + bind).digest("base64url").slice(0, 16) : "";
+export function newTicket(ext: string, bind?: string) { const key = `private/boq/${new Date().toISOString().slice(0, 7)}/${randomBytes(16).toString("hex")}.${ext}`, exp = Date.now() + 900_000, b = bindHash(bind); return { key, ticket: `${key}|${exp}|${b}|${sign(`${key}|${exp}|${b}`)}` }; }
+export function readTicket(t: string, bind?: string): string | null {
+  const parts = t.split("|"); const [key, exp] = parts; const mac = parts.at(-1), b = parts.length === 4 ? parts[2]! : "";
+  if (!key || !exp || !mac) return null;
+  if (bind && b !== bindHash(bind)) return null;
+  const want = sign(parts.length === 4 ? `${key}|${exp}|${b}` : `${key}|${exp}`); if (mac.length !== want.length || !timingSafeEqual(Buffer.from(mac), Buffer.from(want))) return null;
   return Number(exp) > Date.now() ? key : null;
 }
 /** Checks the first bytes, because a file name can say anything. */

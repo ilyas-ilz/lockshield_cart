@@ -27,8 +27,8 @@ const schema = z.object({
   WHATSAPP_APP_SECRET: z.string().optional(),
   WHATSAPP_VERIFY_TOKEN: z.string().optional(),
   WHATSAPP_BUSINESS_ID: z.string().optional(),
-  TURNSTILE_SITE_KEY: z.string().optional(),
-  TURNSTILE_SECRET_KEY: z.string().optional(),
+  TURNSTILE_SITE_KEY: z.string().max(255).optional(),
+  TURNSTILE_SECRET_KEY: z.string().max(255).optional(),
   NEXT_PUBLIC_GA_ID: z.string().optional(),
   /* Signs outbound CRM automation webhooks (HMAC-SHA256). Name only here; value lives in Vercel/local env. */
   CRM_WEBHOOK_SECRET: z.string().min(16).optional(),
@@ -40,11 +40,12 @@ const schema = z.object({
   SMTP_PASS: z.string().max(512).optional(),
   SMTP_FROM: z.string().max(320).optional(),
   SMTP_SECURE: z.string().max(10).optional(),
+  ORDER_NOTIFY_EMAIL: z.string().max(320).optional(),
 });
 const clean = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ""));
 /* Values pasted into a hosting dashboard often carry a stray space, quote or trailing slash;
    storage settings fail silently with any of those, so tidy just those names. */
-for (const k of ["R2_ENDPOINT", "R2_BUCKET", "R2_BUCKET_NAME", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "MEDIA_BASE_URL", "R2_PUBLIC_URL", "NEXT_PUBLIC_MEDIA_BASE_URL", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM", "SMTP_SECURE"]) {
+for (const k of ["R2_ENDPOINT", "R2_BUCKET", "R2_BUCKET_NAME", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "MEDIA_BASE_URL", "R2_PUBLIC_URL", "NEXT_PUBLIC_MEDIA_BASE_URL", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM", "SMTP_SECURE", "ORDER_NOTIFY_EMAIL", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"]) {
   if (clean[k]) clean[k] = clean[k].trim().replace(/^["']|["']$/g, "").trim();
 }
 if (clean.R2_ENDPOINT) clean.R2_ENDPOINT = clean.R2_ENDPOINT.replace(/\/+$/, "");

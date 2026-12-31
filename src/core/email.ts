@@ -1,7 +1,7 @@
 import { aed } from "./money";
 
 /** Pure email helpers: no secrets, no database, easy to unit test. Cost/margin are never inputs here. */
-export type SmtpSettings = { SMTP_HOST?: string; SMTP_PORT?: string; SMTP_USER?: string; SMTP_PASS?: string; SMTP_FROM?: string; SMTP_SECURE?: string };
+export type SmtpSettings = { SMTP_HOST?: string; SMTP_PORT?: string; SMTP_USER?: string; SMTP_PASS?: string; SMTP_FROM?: string; SMTP_SECURE?: string; ORDER_NOTIFY_EMAIL?: string };
 export type Mail = { subject: string; text: string; html: string };
 export type MailLine = { name: string; sku?: string | null; qty: number; unitFils: number | null };
 
@@ -20,9 +20,12 @@ export function smtpProblems(s: SmtpSettings): string[] {
   if (!s.SMTP_PASS) bad.push("SMTP_PASS");
   if (!isEmail(fromAddress(s.SMTP_FROM))) bad.push("SMTP_FROM");
   if (s.SMTP_SECURE?.trim() && !["true", "false", "1", "0", "yes", "no"].includes(s.SMTP_SECURE.trim().toLowerCase())) bad.push("SMTP_SECURE");
+  if (s.ORDER_NOTIFY_EMAIL?.trim() && !isEmail(fromAddress(s.ORDER_NOTIFY_EMAIL))) bad.push("ORDER_NOTIFY_EMAIL");
   return bad;
 }
 export const smtpConfigured = (s: SmtpSettings) => smtpProblems(s).length === 0;
+/** Shop inbox for new order/enquiry alerts; falls back to the sending address. */
+export const orderNotifyAddress = (s: SmtpSettings) => fromAddress(s.ORDER_NOTIFY_EMAIL?.trim() ? s.ORDER_NOTIFY_EMAIL : s.SMTP_FROM);
 /** Port 465 is implicit TLS. Other ports upgrade with STARTTLS, which the mailer requires. */
 export function smtpSecure(s: SmtpSettings): boolean {
   const v = s.SMTP_SECURE?.trim().toLowerCase();
@@ -60,6 +63,32 @@ export function invoiceMail(i: { siteUrl: string; name: string; no: string; cred
   const totals = [`Before VAT: ${aed(i.netFils)}`, `VAT: ${aed(i.vatFils)}`, `Total: ${aed(i.totalFils)}`, ...(i.credit ? [] : [`Received: ${aed(i.paidFils)}`, `Still open: ${aed(open)}`, `Due: ${day(i.dueAt)}`])];
   const text = `Hello ${i.name},\n\nHere is your ${label} ${i.no}.\n\n${linesText(i.lines)}\n\n${totals.join("\n")}\n${i.terms ? `\nPayment details and terms:\n${i.terms}\n` : ""}\nThank you,\nLock Shield Cart\n${i.siteUrl}\n`;
   const html = wrap(subject, p(`Hello ${i.name},`) + p(`Here is your ${label} ${i.no}.`) + linesHtml(i.lines) + `<p style="margin:16px 0 0;font-size:15px;line-height:1.7;text-align:right">${totals.map((t) => t.startsWith("Total:") || t.startsWith("Still open:") ? `<strong>${esc(t)}</strong>` : esc(t)).join("<br>")}</p>` + (i.terms ? `<p style="margin:18px 0 0;font-size:14px;line-height:1.6;white-space:pre-line"><strong>Payment details and terms</strong><br>${esc(i.terms)}</p>` : "") + p("Thank you,"), i.siteUrl);
+  return { subject, text, html };
+}
+
+export type MailContact = { name: string; phone?: string; email?: string; company?: string; emirate?: string; address?: string; notes?: string };
+const contactLines = (c: MailContact) => [`Name: ${c.name}`, ...(c.company ? [`Company: ${c.company}`] : []), ...(c.phone ? [`Phone: ${c.phone}`] : []), ...(c.email ? [`Email: ${c.email}`] : []), ...(c.emirate ? [`Emirate: ${c.emirate}`] : []), ...(c.address ? [`Address: ${c.address}`] : []), ...(c.notes ? [`Notes: ${c.notes}`] : [])];
+const contactHtml = (c: MailContact) => `<p style="margin:16px 0 0;font-size:15px;line-height:1.7;white-space:pre-line">${contactLines(c).map(esc).join("<br>")}</p>`;
+
+/** New website order: shop copy (admin link) and customer confirmation. Selling prices only. */
+export function orderMail(i: { siteUrl: string; audience: "shop" | "customer"; no: string; url: string; contact: MailContact; lines: MailLine[]; goodsFils: number; deliveryFils: number | null; vatFils: number; totalFils: number; needsQuote: boolean }): Mail {
+  const shop = i.audience === "shop";
+  const subject = shop ? `New order ${i.no} — ${i.contact.company || i.contact.name}` : `We received your order ${i.no} — Lock Shield Cart`;
+  const totals = [`Goods: ${aed(i.goodsFils)}`, i.deliveryFils === null ? "Delivery: confirmed with you" : `Delivery: ${aed(i.deliveryFils)}`, `VAT: ${aed(i.vatFils)}`, i.needsQuote ? "Total: price to be confirmed for items without a price" : `Total: ${aed(i.totalFils)}`];
+  const intro = shop ? `A new order ${i.no} was placed on the website.` : `Hello ${i.contact.name}, thank you. We received your order ${i.no} and our team will contact you to confirm it.`;
+  const text = `${intro}\n\n${linesText(i.lines)}\n\n${totals.join("\n")}\n${shop ? `\nCustomer:\n${contactLines(i.contact).join("\n")}\n` : ""}\n${shop ? "Open in admin" : "View your order"}: ${i.url}\n\nLock Shield Cart\n`;
+  const html = wrap(subject, p(intro) + linesHtml(i.lines) + `<p style="margin:16px 0 0;font-size:15px;line-height:1.7;text-align:right">${totals.map((t, n) => n === totals.length - 1 ? `<strong>${esc(t)}</strong>` : esc(t)).join("<br>")}</p>` + (shop ? contactHtml(i.contact) : "") + button(i.url, shop ? "Open in admin" : "View your order"), i.siteUrl);
+  return { subject, text, html };
+}
+
+/** New website enquiry: shop alert and customer acknowledgement. */
+export function enquiryMail(i: { siteUrl: string; audience: "shop" | "customer"; kindLabel: string; url: string; contact: MailContact; summary: string; message: string; fileName?: string | null }): Mail {
+  const shop = i.audience === "shop";
+  const subject = shop ? `New ${i.kindLabel.toLowerCase()} enquiry — ${i.contact.company || i.contact.name}` : "We received your request — Lock Shield Cart";
+  const intro = shop ? `A new ${i.kindLabel.toLowerCase()} enquiry came from the website: ${i.summary}` : `Hello ${i.contact.name}, thank you. We received your request and our team will contact you on the number you gave.`;
+  const detail = [i.message, ...(i.fileName ? [`Attached file: ${i.fileName}`] : [])].filter(Boolean).join("\n");
+  const text = `${intro}\n${detail ? `\n${detail}\n` : ""}${shop ? `\nCustomer:\n${contactLines(i.contact).join("\n")}\n` : ""}\n${shop ? "Open in admin" : "Open the shop"}: ${i.url}\n\nLock Shield Cart\n`;
+  const html = wrap(subject, p(intro) + (detail ? `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;white-space:pre-line">${esc(detail)}</p>` : "") + (shop ? contactHtml(i.contact) : "") + button(i.url, shop ? "Open in admin" : "Open the shop"), i.siteUrl);
   return { subject, text, html };
 }
 

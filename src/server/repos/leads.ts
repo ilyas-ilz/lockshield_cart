@@ -1,34 +1,39 @@
 import { ObjectId, type ClientSession } from "mongodb";
 import { SOURCES, shareFairly, type Source } from "@/core/crm";
 import type { Attribution } from "@/core/attribution";
+import type { SpamInfo } from "@/core/spam";
 import type { Contact, Lead } from "../crm-types";
 import { col, inTransaction } from "../db";
 import { later } from "../later";
 import { customers, leads, log, notify, staffWith, upsertCustomer } from "./people";
 import type { Settings } from "../types";
 
-export type NewLead = { contact: Partial<Contact> & { name: string; phone: string }; source: Source; summary: string; message?: string; attribution?: Attribution; orderId?: ObjectId; fileKey?: string | null; fileName?: string | null; at?: Date; /** Already belongs to this person, so it is never shared out or announced as unassigned. */ keepFor?: { id: string; by: string } };
+export type NewLead = { contact: Partial<Contact> & { name: string; phone: string }; source: Source; summary: string; message?: string; attribution?: Attribution; orderId?: ObjectId; fileKey?: string | null; fileName?: string | null; at?: Date; key?: string; /** Already belongs to this person, so it is never shared out or announced as unassigned. */ keepFor?: { id: string; by: string }; spam?: SpamInfo };
 export async function insertLead(i: NewLead, session?: ClientSession): Promise<Lead> {
   const now = i.at ?? new Date(), c = await upsertCustomer(i.contact, session), _id = new ObjectId();
-  const lead: Lead = { _id, customerId: c._id, name: i.contact.name, company: i.contact.company || c.company, phone: c.phone, source: i.source, summary: i.summary.slice(0, 200), message: (i.message ?? "").slice(0, 4000), stage: "New", ownerId: null, assignedAt: null, waitingSince: now, firstReplyMin: null, lostReason: null, followUpAt: null, orderId: i.orderId ?? null, fileKey: i.fileKey ?? null, fileName: i.fileName ?? null, attribution: i.attribution ?? {}, returned: 0, createdAt: now, updatedAt: now };
+  const lead: Lead = { _id, customerId: c._id, name: i.contact.name, company: i.contact.company || c.company, phone: c.phone, source: i.source, summary: i.summary.slice(0, 200), message: (i.message ?? "").slice(0, 4000), stage: "New", ownerId: null, assignedAt: null, waitingSince: i.spam?.held ? null : now, firstReplyMin: null, lostReason: null, followUpAt: null, orderId: i.orderId ?? null, fileKey: i.fileKey ?? null, fileName: i.fileName ?? null, attribution: i.attribution ?? {}, returned: 0, createdAt: now, updatedAt: now, ...(i.key ? { key: i.key } : {}), ...(i.spam ? { spam: i.spam } : {}) };
   await leads().insertOne(lead, { session });
   await log({ customerId: c._id, leadId: _id, kind: i.orderId ? "order" : "enquiry", title: i.orderId ? "Order placed on the website" : `${SOURCES[i.source]}: new enquiry`, text: [lead.summary, lead.message].filter(Boolean).join("\n"), at: now }, session);
   return lead;
 }
 /** Saves the lead first, then tells HR. A failed alert never loses the lead. */
-export async function createLead(i: NewLead): Promise<{ leadId: string }> {
+export async function createLead(i: NewLead): Promise<{ leadId: string; lead: Lead; repeat: boolean }> {
+  if (i.key) { const old = await leads().findOne({ key: i.key }); if (old) return { leadId: String(old._id), lead: old, repeat: true }; }
   const existed = await customers().findOne({ $or: [{ phone: i.contact.phone }, { mergedPhones: i.contact.phone }] }, { projection: { _id: 1 } });
-  const lead = await inTransaction((s) => insertLead(i, s)); if (i.keepFor) await assignLead(String(lead._id), i.keepFor.id, i.keepFor.by, null); else await announce(lead);
+  let lead: Lead;
+  try { lead = await inTransaction((s) => insertLead(i, s)); }
+  catch (e) { if (i.key && (e as { code?: number }).code === 11000) { const old = await leads().findOne({ key: i.key }); if (old) return { leadId: String(old._id), lead: old, repeat: true }; } throw e; } if (lead.spam?.held) { /* quarantined: no announce/share/automation/email until staff release */ } else if (i.keepFor) await assignLead(String(lead._id), i.keepFor.id, i.keepFor.by, null); else await announce(lead);
   /* Dynamic import avoids a leads <-> automations cycle. WhatsApp-made leads fire from
      saveIncoming instead, because they use insertLead directly inside its transaction. */
-  later("Automation failed", async () => {
+  if (!lead.spam?.held) later("Automation failed", async () => {
     const { runAutomations } = await import("./automations");
     if (!existed) await runAutomations({ trigger: "new-contact", eventId: `customer:${lead.customerId}`, customerId: String(lead.customerId), source: i.source });
     await runAutomations({ trigger: "new-lead", eventId: `lead:${lead._id}`, leadId: String(lead._id), customerId: String(lead.customerId), source: i.source });
   });
-  return { leadId: String(lead._id) };
+  return { leadId: String(lead._id), lead, repeat: false };
 }
 export async function announce(lead: Lead) {
+  if (lead.spam?.held) return;
   try {
     const s = await col<Settings>("settings").findOne({ _id: "site" });
     if (s?.autoShare) { const r = await shareLeads([String(lead._id)], "Automatic sharing"); if (r) return; }
@@ -56,7 +61,7 @@ export const mayKeep = (before: { ownerId: string | null } | null, staffId: stri
 export async function shareLeads(ids: string[] | null, by: string) {
   const allStaff = await staffWith("sales", "hr", "admin"), people = allStaff.filter((s) => s.roles.includes("sales") && !s.off); if (!people.length) return 0;
   /* Same stages the lead desk lists, so "Share all" shares everything the desk shows. */
-  const list = [...new Set(ids ?? (await leads().find({ ownerId: null, stage: { $in: ["New", "Contacted", "Quoted"] } }, { projection: { _id: 1 } }).sort({ createdAt: 1 }).toArray()).map((l) => String(l._id)))];
+  const list = [...new Set(ids ?? (await leads().find({ ownerId: null, stage: { $in: ["New", "Contacted", "Quoted"] }, "spam.held": { $ne: true } }, { projection: { _id: 1 } }).sort({ createdAt: 1 }).toArray()).map((l) => String(l._id)))];
   const rows = await leads().find({ _id: { $in: list.map((l) => new ObjectId(l)) } }, { projection: { customerId: 1, lastOwnerId: 1 } }).toArray(), owned = await customers().find({ _id: { $in: [...new Map(rows.map((r) => [String(r.customerId), r.customerId])).values()] }, ownerId: { $in: people.map((p) => p.id) } }, { projection: { ownerId: 1 } }).toArray();
   const ownerByCustomer = new Map(owned.map((c) => [String(c._id), c.ownerId])), known: Record<string, string> = {}, knownCount = new Map<string, number>();
   for (const r of rows) { const ownerId = ownerByCustomer.get(String(r.customerId)); /* A lead that came back unanswered goes to somebody else. */ if (ownerId && ownerId !== r.lastOwnerId) { known[String(r._id)] = ownerId; knownCount.set(ownerId, (knownCount.get(ownerId) ?? 0) + 1); } }
@@ -82,4 +87,17 @@ export async function markReplied(leadId: ObjectId, by: string, how: string) {
   await leads().updateOne({ _id: leadId }, { $set: { waitingSince: null, updatedAt: now, ...(l.stage === "New" && { stage: "Contacted" as const }), ...(l.firstReplyMin === null && { firstReplyMin: Math.round((now.getTime() - (l.waitingSince ?? l.createdAt).getTime()) / 60_000) }) } });
   await customers().updateOne({ _id: l.customerId }, { $set: { lastContactAt: now } });
   await log({ customerId: l.customerId, leadId, kind: "message-out", title: `${by} replied`, text: how });
+}
+
+/** Staff release a quarantined lead: it joins the normal desk/announce flow once. */
+export async function releaseLeadSpam(leadId: string, by: string) {
+  const now = new Date(), lead = await leads().findOneAndUpdate({ _id: new ObjectId(leadId), "spam.held": true }, { $set: { "spam.held": false, waitingSince: now, updatedAt: now } }, { returnDocument: "after" });
+  if (!lead) return null;
+  await log({ customerId: lead.customerId, leadId: lead._id, kind: "note", title: `Possible-spam hold released by ${by}`, text: lead.spam?.reasons.join(", ") ?? "" });
+  await announce(lead); return lead;
+}
+export async function markLeadSpam(leadId: string, by: string) {
+  const lead = await leads().findOneAndUpdate({ _id: new ObjectId(leadId) }, { $set: { stage: "Lost", lostReason: "Not a real enquiry", waitingSince: null, followUpAt: null, "spam.held": false, updatedAt: new Date() } }, { returnDocument: "after" });
+  if (lead) await log({ customerId: lead.customerId, leadId: lead._id, kind: "stage", title: `Marked as spam by ${by}` });
+  return lead;
 }

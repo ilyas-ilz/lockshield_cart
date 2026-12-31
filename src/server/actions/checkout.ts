@@ -12,7 +12,8 @@ import { col } from "../db";
 import { checkToken } from "../human";
 import { sayable } from "../staff";
 import type { Totals } from "../crm-types";
-import { allow, calm } from "../rate-limit";
+import { scoreSpam } from "@/core/spam";
+import { allow, allowIdentity, calm, userAgent } from "../rate-limit";
 import { linesFor, placeOrder, readSettings, totalsFor } from "../repos/orders";
 import { products } from "../repos/catalog";
 import { abs } from "../seo";
@@ -30,16 +31,17 @@ export async function priceCart(raw: unknown): Promise<Priced | null> {
 const t = (n: number) => z.string().trim().max(n).default("");
 const Contact = z.object({ name: z.string().trim().min(2, "Enter your name").max(100), phone: z.string().trim().transform((s, c) => toE164(s) ?? (c.addIssue({ code: "custom", message: "Enter a mobile number we can call, like 050 123 4567" }), z.NEVER)), emirate: z.enum(EMIRATES), company: t(120), trn: z.string().trim().transform((s) => s.replace(/\s/g, "")).refine((s) => s === "" || /^\d{15}$/.test(s), "A UAE TRN has 15 digits").default(""), email: z.union([z.literal(""), z.email("This email address looks wrong")]).default(""), address: t(300), notes: t(1500) });
 export type OrderResult = { ok: true; token: string; wa: string } | { ok: false; error: string; fields?: Record<string, string>; reprice?: true; sent?: true };
-export async function sendOrder(raw: { key: unknown; items: unknown; contact: unknown; seenFils: unknown; from: unknown; website?: unknown; human?: unknown }): Promise<OrderResult> {
+export async function sendOrder(raw: { key: unknown; items: unknown; contact: unknown; seenFils: unknown; from: unknown; website?: unknown; human?: unknown; elapsed?: unknown }): Promise<OrderResult> {
   if (!raw || typeof raw !== "object" || raw.website) return { ok: false, error: "We could not check this form. Please use WhatsApp." };
   const key = Key.safeParse(raw.key), items = Items.safeParse(raw.items), c = Contact.safeParse(raw.contact), seen = z.number().int().min(0).safeParse(raw.seenFils);
   if (!c.success) return { ok: false, error: "Please check the marked fields.", fields: Object.fromEntries(c.error.issues.map((i) => [String(i.path[0]), i.message])) };
   if (!key.success || !items.success || !seen.success) return { ok: false, error: "Your cart could not be read. Reload the page and try again." };
-  if (!(await allow("order", 10, 10))) return { ok: false, error: "Too many orders from this connection. Please use WhatsApp or try again in 10 minutes." };
+  const repeat = await col<any>("orders").findOne({ key: key.data }, { projection: { _id: 1 } });
+  if (!repeat && (!(await allow("order", 10, 10)) || !(await allowIdentity("order-phone", 5, 1440, c.data.phone)) || (c.data.email && !(await allowIdentity("order-email", 5, 1440, c.data.email))))) return { ok: false, error: "Too many orders from this connection. Please use WhatsApp or try again later." };
   /* An order takes stock off the shelf, so it gets the same robot check as the enquiry form. */
-  const human = await checkToken(raw.human); if (human === "bot" || (human === "unverified" && (!(await allow("order-unchecked", 3, 60)) || !(await allow("order-unchecked-all", 40, 60, "all"))))) return { ok: false, error: "We could not check that you are a person. Reload the page and try again, or order on WhatsApp." };
+  const human = repeat ? "ok" as const : await checkToken(raw.human, "order", key.data); if (human === "bot" || (human === "unverified" && (!(await allow("order-unchecked", 3, 60)) || !(await allow("order-unchecked-all", 40, 60, "all"))))) return { ok: false, error: "We could not check that you are a person. Reload the page and try again, or order on WhatsApp." };
   let from: unknown = {}; try { from = JSON.parse(String(raw.from || "{}")); } catch { /* optional */ }
-  let r; try { r = await placeOrder({ key: key.data, items: items.data, contact: c.data, seenFils: seen.data, attribution: Attribution.parse(from) }); }
+  let r; try { r = await placeOrder({ key: key.data, items: items.data, contact: c.data, seenFils: seen.data, attribution: Attribution.parse(from), spam: scoreSpam({ human, name: c.data.name, company: c.data.company, email: c.data.email, message: c.data.notes, elapsed: raw.elapsed, userAgent: await userAgent(), qty: items.data.reduce((n, i) => n + i.qty, 0), lines: items.data.length }) }); }
   catch (e) { if (sayable(e) && /stock|available/i.test(e.message)) return { ok: false, error: e.message }; throw e; }
   if ("changed" in r) return { ok: false, reprice: true, error: "A price changed since you opened the cart. Please check the new total and order again." };
   /* The first try did arrive although the connection dropped, and the cart was changed after that. */
@@ -52,7 +54,8 @@ export async function sendOrder(raw: { key: unknown; items: unknown; contact: un
 /** Keeps an unfinished cart only when the visitor gave a number, as the form says. */
 export async function keepCart(raw: { key: unknown; items: unknown; phone: unknown; name: unknown }) {
   if (!raw || typeof raw !== "object") return;
-  const key = Key.safeParse(raw.key), items = Items.safeParse(raw.items), phone = toE164(String(raw.phone ?? "")); if (!key.success || !items.success || !phone || !(await allow("cart", 30, 10))) return;
+  const key = Key.safeParse(raw.key), items = Items.safeParse(raw.items), phone = toE164(String(raw.phone ?? "")); if (!key.success || !items.success || !phone || !(await allow("cart", 30, 10)) || !(await allow("cart-all", 200, 60, "all"))) return;
+  const existingCart = await col<any>("carts").findOne({ _id: key.data }, { projection: { phone: 1 } }); if (existingCart && existingCart.phone !== phone) return; /* first phone wins: a cart key cannot be re-aimed at a victim number */
   if (await col("orders").findOne({ key: key.data }, { projection: { _id: 1 } })) return;
   await col<any>("carts").updateOne({ _id: key.data }, { $set: { items: items.data, phone, name: String(raw.name ?? "").slice(0, 100), updatedAt: new Date() }, $setOnInsert: { createdAt: new Date(), contacted: null } }, { upsert: true });
 }

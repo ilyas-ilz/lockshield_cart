@@ -1,0 +1,10 @@
+"use server";
+import { markLeadSpam, releaseLeadSpam } from "../repos/leads";
+import { moveOrder, orders, releaseOrderSpam } from "../repos/orders";
+import { act, type Result } from "../staff";
+type P = Result | null;
+const id24 = (s: string) => { if (!/^[a-f0-9]{24}$/.test(s)) throw new Error("Record not found"); return s; };
+export const releaseLead = async (id: string, _: P, _f: FormData) => act(["hr", "sales"], async (s) => { if (!(await releaseLeadSpam(id24(id), s.name))) throw new Error("This enquiry is not held"); return "Released. It is now on the enquiry desk."; });
+export const spamLead = async (id: string, _: P, _f: FormData) => act(["hr", "sales"], async (s) => { if (!(await markLeadSpam(id24(id), s.name))) throw new Error("Enquiry not found"); return "Marked as spam and closed."; });
+export const releaseOrder = async (id: string, _: P, _f: FormData) => act(["orders"], async (s) => { if (!(await releaseOrderSpam(id24(id), s.name))) throw new Error("This order is not held"); return "Released. Stock is reserved and the team has been told."; });
+export const spamOrder = async (id: string, _: P, _f: FormData) => act(["orders"], async (s) => { const o = await orders().findOne({ _id: new (await import("mongodb")).ObjectId(id24(id)) }); if (!o) throw new Error("Order not found"); await moveOrder(id, o.version, "Cancelled", s); return "Marked as spam and cancelled."; });

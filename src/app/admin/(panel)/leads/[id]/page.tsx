@@ -18,6 +18,7 @@ import { SOURCES, wait, waitTone } from "@/core/crm";
 import { has } from "@/core/access";
 import { showPhone, waLink } from "@/core/whatsapp-link";
 import { addNote, leadDone, replied, setFollowUp } from "@/server/actions/crm";
+import { releaseLead, spamLead } from "@/server/actions/spam";
 import { col } from "@/server/db";
 import { leadTitle, safeId } from "@/server/repos/crm";
 import { journey } from "@/server/repos/journey";
@@ -42,6 +43,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
     : lastQuote ? <Next k="a" say={`Quotation ${lastQuote.no} is ${String(lastQuote.status).toLowerCase()}. Ask the customer about it.`}><Link href={`/admin/quotes/${lastQuote._id}/`} className="btn btn-red">Open quotation</Link></Next>
     : <Next say="Find out what they need, then send them a price.">{quote}</Next>;
   return <><Top title={leadTitle(l)} sub={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="min-w-0 break-words">{l.summary}</span><Status s={l.stage} /></span>}>{chat ? <Link href={`/admin/inbox/${chat._id}/`} className="btn btn-wa"><MessageCircle size={18} aria-hidden />Open WhatsApp chat</Link> : <a href={waLink(l.phone, `Hello ${l.name}, this is ${s.name} from Lock Shield Cart.`)} target="_blank" rel="noopener" className="btn btn-wa"><MessageCircle size={18} aria-hidden />WhatsApp</a>}{!(open && !l.waitingSince && !lastQuote && l.ownerId && !late && !linkedOrder) && quote}<Link href={`/admin/tasks/new/?type=lead&id=${id}`} className="btn btn-soft"><ListChecks size={18} aria-hidden />Assign task</Link></Top>
+    {l.spam?.held && <Panel title="Possible spam — held"><Pad><p className="text-sm">Score {l.spam.score}: {l.spam.reasons.join(", ")}. No email, automation or desk alert was sent. Release it if it is a real customer, or mark it as spam to close it.</p><div className="mt-3 flex flex-wrap gap-2"><ActButton action={releaseLead.bind(null, id)} className="btn btn-red">Release enquiry</ActButton><ActButton action={spamLead.bind(null, id)} ask={{ title: "Mark as spam?", text: "This enquiry closes as not a real enquiry.", yes: "Mark as spam", no: "Keep", danger: true }} className="btn btn-soft">Mark as spam</ActButton></div></Pad></Panel>}
     <SaleLine steps={steps}>{next}</SaleLine>
     <Two side={<>
         <Panel title="Stage"><Pad><StageBar id={id} stage={l.stage} /></Pad></Panel>

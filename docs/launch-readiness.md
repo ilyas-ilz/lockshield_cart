@@ -317,3 +317,9 @@ list/roles, WhatsApp number decision, `/services/` decision, account
 creation + 2FA (Vercel Pro/Atlas/Cloudflare/Meta/registrar), DNS/Search
 Console verification, domain move, and final visual sign-off. Code and docs
 can be ready without these; the shop cannot truthfully go live without them.
+### Form spam check
+
+- [ ] Both Turnstile keys set in Vercel Production; widget hostnames include live domain + localhost.
+- [ ] Real test enquiry and test order arrive and email the shop.
+- [ ] Bot-like submit (no Turnstile token / honeypot) is capped or held, with no shop/customer email and no stock reserved.
+- [ ] Held possible-spam leads/orders are reviewed and released or marked spam.

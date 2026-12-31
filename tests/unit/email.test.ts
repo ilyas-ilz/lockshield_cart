@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromAddress, invoiceMail, isEmail, quoteMail, resetMail, smtpConfigured, smtpProblems, smtpSecure, testMail } from "@/core/email";
+import { enquiryMail, fromAddress, invoiceMail, isEmail, orderMail, orderNotifyAddress, quoteMail, resetMail, smtpConfigured, smtpProblems, smtpSecure, testMail } from "@/core/email";
 
 const full = { SMTP_HOST: "smtp.example.com", SMTP_PORT: "587", SMTP_USER: "sales@example.com", SMTP_PASS: "app-password", SMTP_FROM: "Lock Shield Cart <sales@example.com>" };
 describe("smtp settings", () => {
@@ -10,6 +10,10 @@ describe("smtp settings", () => {
     expect(smtpProblems({ ...full, SMTP_FROM: "not-an-address" })).toEqual(["SMTP_FROM"]);
     expect(smtpProblems({ ...full, SMTP_SECURE: "maybe" })).toEqual(["SMTP_SECURE"]);
     expect(smtpConfigured(full)).toBe(true);
+    expect(smtpProblems({ ...full, ORDER_NOTIFY_EMAIL: "not-an-address" })).toEqual(["ORDER_NOTIFY_EMAIL"]);
+    expect(smtpProblems({ ...full, ORDER_NOTIFY_EMAIL: "orders@example.com" })).toEqual([]);
+    expect(orderNotifyAddress(full)).toBe("sales@example.com");
+    expect(orderNotifyAddress({ ...full, ORDER_NOTIFY_EMAIL: "Orders <orders@example.com>" })).toBe("orders@example.com");
   });
   it("works out secure from the port unless told", () => {
     expect(smtpSecure({ SMTP_PORT: "465" })).toBe(true);
@@ -44,6 +48,29 @@ describe("email templates", () => {
     const cn = invoiceMail({ ...base, credit: true, no: "CN-1" });
     expect(cn.subject).toContain("credit note CN-1");
     expect(cn.text).not.toContain("Still open");
+  });
+  it("order mail: shop copy has customer + admin link, customer copy has order link, both escaped", () => {
+    const base = { siteUrl: "https://www.lockshieldcart.com", no: "LSC-2026-00003", contact: { name: "Aisha <b>", phone: "+971500000000", email: "aisha@example.com", company: "Acme", emirate: "Dubai" }, lines, goodsFils: 11000, deliveryFils: null, vatFils: 550, totalFils: 11550, needsQuote: false };
+    const shop = orderMail({ ...base, audience: "shop", url: "https://www.lockshieldcart.com/admin/orders/x/" });
+    expect(shop.subject).toContain("New order LSC-2026-00003");
+    expect(shop.text).toContain("AED 115.50");
+    expect(shop.text).toContain("+971500000000");
+    expect(shop.html).not.toContain("<script>");
+    expect(shop.html).toContain("/admin/orders/x/");
+    const cust = orderMail({ ...base, audience: "customer", url: "https://www.lockshieldcart.com/order/tok/" });
+    expect(cust.subject).toContain("We received your order LSC-2026-00003");
+    expect(cust.text).toContain("/order/tok/");
+    expect(cust.text).not.toContain("+971500000000");
+  });
+  it("enquiry mail: shop alert has message + admin link, customer ack does not leak admin link", () => {
+    const base = { siteUrl: "https://www.lockshieldcart.com", kindLabel: "Quote", contact: { name: "Omar", phone: "+971511111111", email: "omar@example.com" }, summary: "20 detectors", message: "Need <b>20</b> detectors", fileName: "boq.pdf" };
+    const shop = enquiryMail({ ...base, audience: "shop", url: "https://www.lockshieldcart.com/admin/leads/y/" });
+    expect(shop.subject).toContain("New quote enquiry");
+    expect(shop.text).toContain("boq.pdf");
+    expect(shop.html).not.toContain("<b>20</b>");
+    const cust = enquiryMail({ ...base, audience: "customer", url: "https://www.lockshieldcart.com/" });
+    expect(cust.subject).toContain("We received your request");
+    expect(cust.text).not.toContain("/admin/");
   });
   it("test and reset mails carry the site link", () => {
     expect(testMail("https://www.lockshieldcart.com", "Admin").text).toContain("SMTP email is working");

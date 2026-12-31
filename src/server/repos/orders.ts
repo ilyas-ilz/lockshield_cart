@@ -5,6 +5,7 @@ import type { Attribution } from "@/core/attribution";
 import { DEFAULT_MARGIN_BPS, effectiveVat } from "@/core/pricing";
 import { orderTotals, type PriceRules } from "@/core/totals";
 import { aed } from "@/core/money";
+import type { SpamInfo } from "@/core/spam";
 import type { Contact, Line, Order, Totals } from "../crm-types";
 import type { Settings } from "../types";
 import { defaultSettings } from "../default-settings";
@@ -33,7 +34,7 @@ export async function linesFor(items: { id: number; qty: number }[], session?: C
 export async function tellOrders(o: Order) { try { await notify((await staffWith("orders")).map((x) => x.id), `${o.status === "New" ? "New order" : "Order to prepare"} ${o.no}, ${o.contact.company || o.contact.name}`, `/admin/orders/${o._id}/`, `order:${o._id}`); } catch (e) { console.error("Order alert failed", (e as Error).message); } }
 export type Placed = { order: Order; repeat: boolean } | { changed: true; totalFils: number };
 /** Prices always come from the catalogue. `seenFils` is the total the customer saw; a different total is shown to them before anything is saved. */
-export async function placeOrder(i: { key: string; items: { id: number; qty: number }[]; contact: Contact; seenFils: number; attribution?: Attribution }): Promise<Placed> {
+export async function placeOrder(i: { key: string; items: { id: number; qty: number }[]; contact: Contact; seenFils: number; attribution?: Attribution; spam?: SpamInfo }): Promise<Placed> {
   const old = await orders().findOne({ key: i.key }); if (old) return { order: old, repeat: true };
   try {
     const known = await customers().findOne({ $or: [{ phone: i.contact.phone }, { mergedPhones: i.contact.phone }] }, { projection: { _id: 1 } });
@@ -41,15 +42,18 @@ export async function placeOrder(i: { key: string; items: { id: number; qty: num
       const lines = await linesFor(i.items, s); if (!lines.length) throw new Error("Your cart is empty");
       const totals = totalsFor(lines, await readSettings(s)); if (totals.totalFils !== i.seenFils) return { changed: true as const, totalFils: totals.totalFils };
       const now = new Date(), no = await nextNumber("LSC", 5, s, now), _id = new ObjectId();
-      const lead = await insertLead({ contact: i.contact, source: "checkout", summary: `${no}, ${lines.length} ${lines.length === 1 ? "product" : "products"}, ${totals.needsQuote ? "price needed" : aed(totals.totalFils)}`, message: i.contact.notes, attribution: i.attribution, orderId: _id, at: now }, s);
-      await reserveForOrder(_id, lines, "Customer", s); /* tracked stock decremented atomically; insufficient stock aborts the whole order */
-      const order: Order = { _id, no, stockReserved: true, token: randomBytes(18).toString("base64url"), key: i.key, customerId: lead.customerId, leadId: lead._id, contact: i.contact, lines, totals, status: "New", handlerId: null, deliveryAt: null, paymentMethod: "", payments: [], checks: [], version: 1, history: [{ at: now, by: "Customer", text: "Order placed on the website" }], createdAt: now, updatedAt: now };
+      const lead = await insertLead({ contact: i.contact, source: "checkout", summary: `${no}, ${lines.length} ${lines.length === 1 ? "product" : "products"}, ${totals.needsQuote ? "price needed" : aed(totals.totalFils)}`, message: i.contact.notes, attribution: i.attribution, orderId: _id, at: now, spam: i.spam }, s);
+      if (!i.spam?.held) await reserveForOrder(_id, lines, "Customer", s); /* held orders reserve nothing until staff release */ /* tracked stock decremented atomically; insufficient stock aborts the whole order */
+      const order: Order = { _id, no, stockReserved: !i.spam?.held, ...(i.spam ? { spam: i.spam } : {}), token: randomBytes(18).toString("base64url"), key: i.key, customerId: lead.customerId, leadId: lead._id, contact: i.contact, lines, totals, status: "New", handlerId: null, deliveryAt: null, paymentMethod: "", payments: [], checks: [], version: 1, history: [{ at: now, by: "Customer", text: "Order placed on the website" }], createdAt: now, updatedAt: now };
       await orders().insertOne(order, { session: s }); await col<{ _id: string }>("carts").deleteOne({ _id: i.key }, { session: s });
       return { order, repeat: false, lead };
     });
     if ("changed" in r) return r;
-    await announce(r.lead); await tellOrders(r.order);
-    later("Automation failed", async () => {
+    if (!r.order.spam?.held) { await announce(r.lead); await tellOrders(r.order); }
+    /* Shop + customer order emails, after the answer. Repeat checkouts return above,
+       and each send is claimed once, so retries never duplicate. SMTP failure never loses the order. */
+    if (!r.order.spam?.held) later("Order email failed", async () => { const { emailNewOrder } = await import("../order-email"); await emailNewOrder(r.order); });
+    if (!r.order.spam?.held) later("Automation failed", async () => {
       const { runAutomations } = await import("./automations"), customerId = String(r.lead.customerId);
       if (!known) await runAutomations({ trigger: "new-contact", eventId: `customer:${customerId}`, customerId, source: "checkout" });
       await runAutomations({ trigger: "new-lead", eventId: `lead:${r.lead._id}`, leadId: String(r.lead._id), customerId, orderId: String(r.order._id), source: "checkout" });
@@ -92,4 +96,13 @@ export async function editOrder(id: string, version: number, x: OrderEdit, staff
   const settings = await readSettings(), lines = given ? stampVat(given, settings) : undefined;
   const totals = lines ? totalsFor(lines, settings) : o.totals; if (to && !canMove(o.status, to)) throw new Error(`An order cannot go from ${o.status} to ${to}`); if (to === "Confirmed" && totals.needsQuote) throw new Error("Add a price to every line before confirming");
   const r = await inTransaction(async (s) => { if (lines) await adjustForOrderEdit(o._id, version, o.lines, lines, staff.name, s); return changeOrder(id, version, staff.name, "Saved the order", { ...rest, ...(lines && { lines, totals }) }, s); }); return to ? moveOrder(id, r.version, to, staff) : r;
+}
+
+/** Staff release a quarantined order: reserve stock now, then normal alerts/email. */
+export async function releaseOrderSpam(id: string, by: string) {
+  const o = await orders().findOne({ _id: new ObjectId(id), "spam.held": true }); if (!o) return null;
+  const r = await inTransaction(async (s) => { await reserveForOrder(o._id, o.lines, by, s); return changeOrder(id, o.version, by, "Possible-spam hold released", { stockReserved: true, spam: { ...o.spam!, held: false } }, s); });
+  if (r.leadId) await col<any>("leads").updateOne({ _id: r.leadId }, { $set: { "spam.held": false, waitingSince: new Date(), updatedAt: new Date() } });
+  await tellOrders(r); later("Order email failed", async () => { const { emailNewOrder } = await import("../order-email"); await emailNewOrder(r); });
+  return r;
 }

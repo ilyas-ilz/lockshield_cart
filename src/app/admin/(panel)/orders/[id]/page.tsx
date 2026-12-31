@@ -17,6 +17,7 @@ import { paidFils, payState } from "@/core/invoice";
 import { aed } from "@/core/money";
 import { showPhone, waLink } from "@/core/whatsapp-link";
 import { orderInvoice, orderStatus, saveOrder } from "@/server/actions/sales";
+import { releaseOrder, spamOrder } from "@/server/actions/spam";
 import { names, safeId } from "@/server/repos/crm";
 import { invoices } from "@/server/repos/invoices";
 import { journey } from "@/server/repos/journey";
@@ -44,5 +45,6 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     <LinkedTasks type="order" id={id} className="max-xl:order-last" />
     <Panel title="History" className="max-xl:order-last"><ol>{[...o.history].reverse().map((h, i) => <li key={i} className="flex justify-between gap-4 border-t border-line px-4 py-2"><span>{h.text}<span className="text-sm text-mut">, {h.by}</span></span><span className="text-sm whitespace-nowrap text-mut">{when(h.at)}</span></li>)}</ol></Panel></Two></>;
   return <><Top title={`Order ${o.no}`} sub={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{o.contact.company || o.contact.name}, placed {when(o.createdAt)}</span><Status s={o.status} /></span>}><a href={waLink(o.contact.phone, `Hello ${o.contact.name}, this is ${s.name} from Lock Shield Cart about your order ${o.no}.`)} target="_blank" rel="noopener" className="btn btn-wa"><MessageCircle size={18} aria-hidden />Message customer</a><a href={`/admin/print/order/${id}/`} target="_blank" className="btn btn-soft"><Printer size={18} aria-hidden />Print</a>{edit && <ActButton action={orderStatus.bind(null, id, o.version)} data={{ to: "Cancelled" }} ask={{ title: `Cancel order ${o.no}?`, text: "The customer sees that it is cancelled. You can open it again later.", yes: "Cancel order", no: "Keep order", danger: true }} className="btn text-bad hover:bg-redt">Cancel order</ActButton>}</Top>
+    {o.spam?.held && <Panel title="Possible spam — held"><Pad><p className="text-sm">Score {o.spam.score}: {o.spam.reasons.join(", ")}. No stock was reserved and no email or team alert was sent. Release it if it is a real customer, or mark it as spam to cancel it.</p><div className="mt-3 flex flex-wrap gap-2"><ActButton action={releaseOrder.bind(null, id)} className="btn btn-red">Release order</ActButton><ActButton action={spamOrder.bind(null, id)} ask={{ title: "Mark as spam?", text: "This order will be cancelled.", yes: "Mark as spam", no: "Keep", danger: true }} className="btn btn-soft">Mark as spam</ActButton></div></Pad></Panel>}
     {edit ? <ActForm key={o.version} action={saveOrder.bind(null, id, o.version)} asks={asks}>{body}</ActForm> : body}</>;
 }

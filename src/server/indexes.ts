@@ -11,7 +11,7 @@ export async function ensureIndexes() {
     ix("customers", [[{ phone: 1 }, { unique: true }], [{ mergedPhones: 1 }], [{ ownerId: 1, lastContactAt: -1, _id: -1 }], [{ lastContactAt: -1 }], [{ tags: 1 }], [{ "consent.whatsapp": 1, tags: 1 }], [{ emirate: 1, "consent.whatsapp": 1, lastContactAt: -1 }], [{ ownerId: 1, "consent.whatsapp": 1, lastContactAt: -1 }]]),
     /* leads: created+stage+source+owner+firstReply is the covered dashboard/report/performance scan; stage+owner+deal+probability covers pipeline sums; customer+stage+created is the open-lead lookup on every message; owner+waiting / waiting+_id serve waiting lists; owner+followUp serves Home follow-ups. */
     ix("leads", [[{ ownerId: 1, stage: 1, createdAt: -1 }], [{ stage: 1, createdAt: -1 }], [{ createdAt: 1, stage: 1, source: 1, ownerId: 1, firstReplyMin: 1 }], [{ stage: 1, ownerId: 1, dealValueFils: 1, probability: 1 }], [{ customerId: 1, stage: 1, createdAt: -1 }], [{ ownerId: 1, waitingSince: 1, _id: 1 }], [{ waitingSince: 1, _id: 1 }], [{ createdAt: -1 }], [{ ownerId: 1, followUpAt: 1, stage: 1 }], [{ followUpAt: 1, stage: 1 }], [{ expectedCloseAt: 1 }], [{ pipelineStage: 1, stage: 1 }], [{ stage: 1, waitingSince: -1, createdAt: -1, _id: -1 }], [{ stage: 1, updatedAt: -1, _id: -1 }]]),
-    ix("orders", [[{ no: 1 }, { unique: true }], [{ token: 1 }, { unique: true }], [{ key: 1 }, { unique: true }], [{ status: 1, createdAt: -1 }], [{ customerId: 1, createdAt: -1 }], [{ createdAt: 1, status: 1 }]]),
+    ix("orders", [[{ no: 1 }, { unique: true }], [{ token: 1 }, { unique: true }], [{ key: 1 }, { unique: true }], [{ status: 1, createdAt: -1 }], [{ customerId: 1, createdAt: -1 }], [{ createdAt: 1, status: 1 }], [{ "contact.phone": 1, createdAt: -1 }], [{ "spam.held": 1, createdAt: -1 }]]),
     ix("quotes", [[{ no: 1 }, { unique: true }], [{ token: 1 }, { unique: true }], [{ customerId: 1, updatedAt: -1 }], [{ status: 1, createdAt: -1 }], [{ ownerId: 1, status: 1 }]]),
     ix("invoices", [[{ no: 1 }, { unique: true }], [{ orderId: 1 }], [{ status: 1, createdAt: -1 }], [{ status: 1, creditOf: 1, dueAt: 1 }], [{ officialNo: 1 }, { unique: true, partialFilterExpression: { officialNo: { $type: "string" } } }]]),
     ix("tasks", [[{ assigneeId: 1, status: 1, dueAt: 1 }], [{ byId: 1, status: 1 }], [{ "link.id": 1 }]]),
@@ -27,6 +27,8 @@ export async function ensureIndexes() {
     ix("automationRuns", [[{ key: 1 }, { unique: true }], [{ status: 1, runAt: 1 }], [{ automationId: 1, subject: 1, at: -1, status: 1 }], [{ automationId: 1, eventId: 1 }], [{ at: -1, _id: -1 }]]), 
     ix("stockMovements", [[{ orderId: 1 }], [{ productId: 1, at: -1 }]]),
     ix("carts", [[{ updatedAt: 1 }], [{ phone: 1 }]]),
+    ix("leads", [[{ key: 1 }, { unique: true, partialFilterExpression: { key: { $type: "string" } } }], [{ phone: 1, createdAt: -1 }], [{ "spam.held": 1, createdAt: -1 }], [{ fileKey: 1 }, { unique: true, partialFilterExpression: { fileKey: { $type: "string" } } }]]),
+    ix("emailSends", [[{ status: 1, at: -1 }], [{ at: 1 }, { expireAfterSeconds: 90 * 86_400 }]]),
     ix("notices", [[{ staffId: 1, readAt: 1, at: -1 }], [{ key: 1 }, { unique: true, partialFilterExpression: { key: { $type: "string" } } }]]),
     ix("auditLog", [[{ at: -1 }]]),
     ix("pageVersions", [[{ slug: 1, at: -1 }]]),
