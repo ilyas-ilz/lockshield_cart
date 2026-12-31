@@ -30,6 +30,12 @@ const schema = z.object({
   CRM_WEBHOOK_SECRET: z.string().min(16).optional(), 
 });
 const clean = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== ""));
+/* Values pasted into a hosting dashboard often carry a stray space, quote or trailing slash;
+   storage settings fail silently with any of those, so tidy just those names. */
+for (const k of ["R2_ENDPOINT", "R2_BUCKET", "R2_BUCKET_NAME", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "MEDIA_BASE_URL", "R2_PUBLIC_URL"]) {
+  if (clean[k]) clean[k] = clean[k].trim().replace(/^["']|["']$/g, "").trim();
+}
+if (clean.R2_ENDPOINT) clean.R2_ENDPOINT = clean.R2_ENDPOINT.replace(/\/+$/, "");
 /** Names people often use instead of ours. The admin names work in any mix of capitals, also on Linux servers. */
 clean.R2_BUCKET ??= clean.R2_BUCKET_NAME;
 /* R2_PUBLIC_URL is the name Cloudflare shows for a bucket's public address; it means the same as MEDIA_BASE_URL. */

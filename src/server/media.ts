@@ -11,7 +11,7 @@ import type { Image } from "./types";
 
 /** Cloudflare R2 when its settings exist, otherwise the local .data/media folder. */
 const r2 = env.R2_ENDPOINT && env.R2_BUCKET && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY
-  ? new S3Client({ region: "auto", endpoint: env.R2_ENDPOINT, credentials: { accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY } })
+  ? new S3Client({ region: "auto", endpoint: env.R2_ENDPOINT, forcePathStyle: true, credentials: { accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY } })
   : null;
 export { SAFE_KEY };
 const local = async (key: string) => {
@@ -30,7 +30,13 @@ export async function getObject(key: string): Promise<Buffer | null> {
     if (r2) { const r = await r2.send(new GetObjectCommand({ Bucket: env.R2_BUCKET, Key: env.R2_FOLDER + key })); return Buffer.from(await r.Body!.transformToByteArray()); }
     const { readFile } = await import("node:fs/promises");
     return await readFile(await local(key));
-  } catch { return null; }
+  } catch (e) {
+    /* A missing picture and a broken storage setup both answer 404 to the browser;
+       the server log is the only place they can be told apart. Names and codes only, never keys. */
+    const err = e as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
+    console.error("media getObject failed", { key, bucket: env.R2_BUCKET, folder: env.R2_FOLDER, r2: !!r2, error: err.name, code: err.Code, status: err.$metadata?.httpStatusCode });
+    return null;
+  }
 }
 /** How a private file may open. Photos show in the browser; everything else is only downloaded, whatever the sender called it. */
 export function openAs(key: string, name: string) {
