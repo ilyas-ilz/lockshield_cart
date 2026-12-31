@@ -6,10 +6,13 @@ import { ROLES, type Role } from "@/core/crm";
 import { siteHref } from "@/core/html";
 import { toFils } from "@/core/money";
 import { toE164 } from "@/core/phone";
-import { createStaff, dropTwoStep, endSessions, resetPassword, userId } from "../auth";
+import { testMail } from "@/core/email";
+import { env } from "@/env";
+import { auth, createStaff, dropTwoStep, endSessions, resetPassword, userId } from "../auth";
 import { col } from "../db";
+import { sendEmail, verifyEmail } from "../mailer";
 import { leads } from "../repos/people";
-import { act, audit, type Result } from "../staff";
+import { act, audit, slow, type Result } from "../staff";
 import type { Settings } from "../types";
 type P = Result | null;
 const users = () => col<any>("user");
@@ -25,6 +28,11 @@ export const editStaff = async (id: string, _: P, f: FormData) => act(["admin"],
   await users().updateOne({ _id: u._id }, { $set: { name, roles } }); await audit(s, "Changed staff", name, { from: u.roles, to: roles }); return "Saved. The new role works at once."; });
 export const setOff = async (id: string, off: boolean) => act(["admin", "hr"], async (s) => { off = off === true; const u = await person(id); await users().updateOne({ _id: u._id }, { $set: { off } }); await audit(s, off ? "Marked as off" : "Marked as working", u.name); return off ? `${u.name} gets no new enquiries until switched back` : `${u.name} is working again`; });
 export const newPass = async (id: string) => act(["admin"], async (s) => { const u = await person(id), secret = await resetPassword(id); await audit(s, "Reset password", u.name); return { msg: `New one-time password for ${u.name}`, secret }; });
+/** Sends a real test email to the signed-in admin. Fails plainly when SMTP is not connected. */
+export const testEmail = async (_: P, _f: FormData) => act(["admin"], async (s) => { await slow("email-test", 5, 10, s); await sendEmail(s.email, testMail(env.SITE_URL, s.name)); await audit(s, "Sent email test", s.email); return `Test email sent to ${s.email}. Check the inbox and spam folder.`; });
+/** Emails a one-time reset link. The old password keeps working until the link is used,
+    so a failed email never locks the person out. SMTP is verified before the token is made. */
+export const emailReset = async (id: string) => act(["admin"], async (s) => { await slow("email-reset", 10, 10, s); const u = await person(id); if (u.active === false) throw new Error("This account is switched off. Switch it on first."); await verifyEmail(); await auth.api.requestPasswordReset({ body: { email: u.email, redirectTo: `${env.SITE_URL}/admin/reset-password/` } }); await audit(s, "Emailed password reset link", u.name); return `Reset link emailed to ${u.email}. It works once and expires in 1 hour.`; });
 export const resetTwoStep = async (id: string) => act(["admin"], async (s) => { if (id === s.id) throw new Error("Turn off your own two-step sign-in under My account"); const u = await person(id); await dropTwoStep(id); await audit(s, "Turned off two-step sign-in", u.name); return `${u.name} can sign in with only the password and may set up a new phone`; });
 /** Nothing is deleted. Open leads go back to the desk, so no customer is forgotten. */
 export const setActive = async (id: string, active: boolean) => act(["admin"], async (s) => {

@@ -51,12 +51,12 @@ export function Pager({ page, pages, href, total, per, count, perHref }: { page:
   const c = "press grid h-10 min-w-10 place-items-center rounded-lg px-2 font-medium", range = total !== undefined && per ? showingRange(page, per, total) : null, from = range ? range.from : count ? (page - 1) * (per ?? count) + 1 : 0, to = range ? range.to : count ? from + count - 1 : 0;
   return <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[.9375rem]">
     <p className="text-mut">{total !== undefined ? (total ? `Showing ${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}` : "Nothing to show") : count ? `Showing ${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")}, page ${page} of ${pages}` : `Page ${page} of ${pages}`}</p>
-    {pages > 1 && <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-1">
-      {page > 1 && <Link href={href(page - 1)} rel="prev" className={`${c} px-3 hover:bg-white`}>Previous</Link>}
+    <nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-1">
+      {page > 1 ? <Link href={href(page - 1)} rel="prev" className={`${c} px-3 hover:bg-white`}>Previous</Link> : <span aria-disabled="true" className={`${c} px-3 text-mut opacity-50`}>Previous</span>}
       {pageList(page, pages).map((n, i) => n === null ? <span key={"g" + i} className="grid h-10 place-items-center" aria-hidden>…</span> : <Link key={n} href={href(n)} aria-label={`Page ${n}`} aria-current={n === page ? "page" : undefined} className={`${c} ${n === page ? "bg-ink text-white" : "hover:bg-white"}`}>{n}</Link>)}
-      {page < pages && <Link href={href(page + 1)} rel="next" className={`${c} px-3 hover:bg-white`}>Next</Link>}
-    </nav>}
-    {perHref && per && (total === undefined || total > PAGE_SIZES[0]!) && <p className="flex items-center gap-1 text-mut">Rows {PAGE_SIZES.map((n) => <Link key={n} href={perHref(n)} aria-current={n === per ? "true" : undefined} aria-label={`${n} rows per page`} className={`${c} ${n === per ? "bg-white font-semibold text-ink" : "hover:bg-white"}`}>{n}</Link>)}</p>}
+      {page < pages ? <Link href={href(page + 1)} rel="next" className={`${c} px-3 hover:bg-white`}>Next</Link> : <span aria-disabled="true" className={`${c} px-3 text-mut opacity-50`}>Next</span>}
+    </nav>
+    {perHref && per && <p className="flex items-center gap-1 text-mut">Rows {PAGE_SIZES.map((n) => <Link key={n} href={perHref(n)} aria-current={n === per ? "true" : undefined} aria-label={`${n} rows per page`} className={`${c} ${n === per ? "bg-white font-semibold text-ink" : "hover:bg-white"}`}>{n}</Link>)}</p>}
   </div>;
 }
 export const KV = ({ items }: { items: [string, React.ReactNode][] }) => <dl className="grid grid-cols-[minmax(5.5rem,auto)_1fr] gap-x-4 gap-y-1.5 text-[.9375rem]">{items.filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => <div key={k} className="contents"><dt className="text-mut">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>;

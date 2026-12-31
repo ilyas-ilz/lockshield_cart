@@ -5,7 +5,9 @@ import { nextCookies } from "better-auth/next-js";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { ObjectId } from "mongodb";
 import { randomInt } from "node:crypto";
+import { resetMail } from "@/core/email";
 import { env } from "@/env";
+import { sendEmail } from "./mailer";
 import type { Role } from "@/core/crm";
 import { client, col, db } from "./db";
 /** Only plain text can name a person, never a database question sent in its place. */
@@ -13,7 +15,11 @@ export const userId = (id: string) => { if ((id as unknown) instanceof ObjectId)
 /** Staff only. Nobody can sign up; an admin creates each account. */
 export const auth = betterAuth({
   database: mongodbAdapter(db, { client }), secret: env.BETTER_AUTH_SECRET, baseURL: env.SITE_URL, telemetry: { enabled: false },
-  emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 10, maxPasswordLength: 128 },
+  emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 10, maxPasswordLength: 128, resetPasswordTokenExpiresIn: 60 * 60, revokeSessionsOnPasswordReset: true,
+    /* There is no /api/auth HTTP handler in this app (server actions only), so the emailed
+       link goes straight to our reset page with Better Auth's one-time token. */
+    sendResetPassword: async ({ user, token }) => { await sendEmail(user.email, resetMail({ siteUrl: env.SITE_URL, name: user.name, url: `${env.SITE_URL}/admin/reset-password/?token=${encodeURIComponent(token)}` })); },
+    onPasswordReset: async ({ user }) => { await col<any>("user").updateOne({ _id: userId(user.id) }, { $set: { mustChange: false } }); await col("auditLog").insertOne({ staffId: user.id, name: user.name, action: "Reset own password by email link", target: user.email, change: null, at: new Date() } as any); } },
   session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 12 }, rateLimit: { enabled: true, storage: "database" },
   user: { additionalFields: { roles: { type: "string[]", required: false, input: false }, active: { type: "boolean", required: false, input: false }, off: { type: "boolean", required: false, input: false }, mustChange: { type: "boolean", required: false, input: false } } },
   databaseHooks: { session: { create: { before: async (s) => { const u = await col<any>("user").findOne({ _id: userId(s.userId) }); if (!u || u.active === false) throw new APIError("FORBIDDEN", { message: "This account is switched off" }); return { data: s }; } } } },

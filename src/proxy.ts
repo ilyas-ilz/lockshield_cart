@@ -12,7 +12,7 @@ async function list() { if (Date.now() > until) { loading ??= col<{ _id: string;
 async function photo(path: string) { const file = path.replace(/-\d+x\d+(?=\.[a-z]+$)/i, ""), p = await col<any>("products").findOne({ "sourceImages.src": { $in: ["https://www.lockshieldcart.com" + file, "https://lockshieldcart.com" + file, "https://www.lockshieldcart.com" + path] } }, { projection: { images: 1, sourceImages: 1 } }); if (!p?.images?.length) return null; const i = p.sourceImages.findIndex((s: { src: string }) => s.src.endsWith(file)); return imageUrl((p.images[i] ?? p.images[0]).key, 1200); }
 /** Staff pages are made fresh for every visit, so each one can carry a new secret mark. Scripts without the mark do not run. */
 function guarded(req: NextRequest) {
-  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("base64"), policy = csp({ nonce, dev: process.env.NODE_ENV === "development", https: env.SITE_URL.startsWith("https://"), media: env.MEDIA_BASE_URL, storage: env.R2_ENDPOINT });
+  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("base64"), policy = csp({ nonce, dev: process.env.NODE_ENV === "development", https: env.SITE_URL.startsWith("https://"), media: env.NEXT_PUBLIC_MEDIA_BASE_URL || env.MEDIA_BASE_URL, storage: env.R2_ENDPOINT });
   const h = new Headers(req.headers); h.set("Content-Security-Policy", policy); const r = NextResponse.next({ request: { headers: h } }); r.headers.set("Content-Security-Policy", policy); r.headers.set("X-Robots-Tag", "noindex, nofollow"); return r;
 }
 /** Nobody gets an endless supply of pages. Lists, orders and quotations are worked out fresh for each visit, so they have the lower limit. A person never comes near these numbers. */
@@ -30,7 +30,7 @@ export async function proxy(req: NextRequest) {
   if (req.method !== "GET" && req.method !== "HEAD") return staff ? guarded(req) : pass();
   if (/^\/api(\/|$)/.test(path)) return pass();
   if (/^\/(admin|preview|order|quote)(\/|$)/.test(path)) return !path.endsWith("/") ? go(path + "/") : staff ? guarded(req) : pass();
-  if (path.startsWith("/wp-content/uploads/")) { const to = await photo(decodeURI(path)).catch(() => null); return to ? go(to, false) : pass(); }
+  if (path.startsWith("/wp-content/uploads/")) { const to = await photo(decodeURI(path)).catch(() => null); return to ? go(to, false, true) : pass(); /* away: photo may live on the public media address, another host */ }
   if (path === "/" && u.searchParams.has("s")) return go(`/shop/?q=${encodeURIComponent(u.searchParams.get("s")!.slice(0, 80))}`, false);
   const m = await list(), key = bare(path); if (key && m.has(key)) { const to = endOf(`/${key}/`, m); if (to && bare(to) !== key) return go(to, true, true); }
   if (/(^|\/)feed$/.test(key)) return go(`/${key.replace(/\/?feed$/, "")}${key === "feed" ? "blog/" : "/"}`, false); if (/^author\//.test(key)) return go("/about-us/", false); if (/^category\//.test(key)) return go("/blog/", false);

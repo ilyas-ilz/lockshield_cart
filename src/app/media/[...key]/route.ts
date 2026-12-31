@@ -8,7 +8,10 @@ const gone = () => new Response("Not found", { status: 404, headers: { "Cache-Co
 export async function GET(_: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const key = (await params).key.join("/").replace(/\/$/, "");
   if (!SAFE_KEY.test(key) || !PICTURE.test(key)) return gone();
-  if (env.MEDIA_BASE_URL.startsWith("https://")) return Response.redirect(`${env.MEDIA_BASE_URL}/${key}`, 308);
+  /* Same priority as imageUrl (public name first), so this redirect and direct
+     picture addresses can never point at different places. */
+  const base = (env.NEXT_PUBLIC_MEDIA_BASE_URL || env.MEDIA_BASE_URL).replace(/\/+$/, "");
+  if (base.startsWith("https://")) return new Response(null, { status: 308, headers: { Location: `${base}/${key}`, "Cache-Control": "public, max-age=3600" } });
   /* Storage code loads only when pictures are served from here, so the redirect above never touches it. */
   const { getObject } = await import("@/server/media");
   const f = await getObject(key); if (!f) return (await calm("media")) ? gone() : new Response("Too many requests", { status: 429, headers: { "Retry-After": "60" } });

@@ -4,6 +4,7 @@ import { ArrowRight, ArrowUpRight, FileCheck2, FileUp, Mail, MapPin, MessageCirc
 import { text } from "@/core/html";
 import { aed } from "@/core/money";
 import { headingId, visible, type Img, type Section, type Theme } from "@/core/sections";
+import { imageSet, imageUrl } from "@/core/media-url";
 import { parsePagePath } from "@/core/paging";
 import { showPhone, waLink } from "@/core/whatsapp-link";
 import { env } from "@/env";
@@ -58,7 +59,7 @@ async function Products({ d, H }: P) {
 }
 async function Risk({ d, H }: P) {
   const cards = await getCards(d.items.flatMap((i: any) => i.ids)); if (!d.items.length) return null;
-  return <RiskPicker title={d.title} note={d.note} H={H} items={d.items.map((i: any) => { const c = cards.find((x) => x._id === i.ids[0]); return { label: i.label, name: i.name, classes: i.classes, href: i.href, theme: i.theme, price: c?.priceFils ? aed(c.priceFils) : "", image: c?.image?.key ?? null, alt: c?.name ?? "" }; })} />;
+  return <RiskPicker title={d.title} note={d.note} H={H} items={d.items.map((i: any) => { const c = cards.find((x) => x._id === i.ids[0]); return { label: i.label, name: i.name, classes: i.classes, href: i.href, theme: i.theme, price: c?.priceFils ? aed(c.priceFils) : "", image: c?.image ? { src: imageUrl(c.image.key, 640), srcSet: imageSet(c.image.key) } : null, alt: c?.name ?? "" }; })} />;
 }
 function Tiles({ d, H }: P) {
   const items = d.items as (Tile & { from?: string })[], pics = items.some((t) => t.image), n = items.length, four = n % 4 === 0 || n % 4 === 3 && n > 3, spare = four && n % 4 === 3;

@@ -1,7 +1,7 @@
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
-import { Printer } from "lucide-react";
-import { ActForm } from "@/components/admin/act";
+import { Mail, Printer } from "lucide-react";
+import { ActButton, ActForm } from "@/components/admin/act";
 import { LinesView } from "@/components/admin/docs";
 import { LineEditor } from "@/components/admin/line-editor";
 import { LinkedTasks } from "@/components/admin/linked-tasks";
@@ -10,7 +10,8 @@ import { date, Fold, Foot, isoDay, KV, More, Note, Pad, Panel, Status, Top, Two 
 import { Field } from "@/components/store/field";
 import { invoiceProblems, paidFils, payState } from "@/core/invoice";
 import { aed, amount } from "@/core/money";
-import { credit, editInvoice, issue, pay } from "@/server/actions/sales";
+import { credit, editInvoice, invoiceEmail, issue, pay } from "@/server/actions/sales";
+import { customers } from "@/server/repos/people";
 import { safeId } from "@/server/repos/crm";
 import { invoices } from "@/server/repos/invoices";
 import { journey } from "@/server/repos/journey";
@@ -19,13 +20,13 @@ import { pageRole } from "@/server/staff";
 import { DateField } from "@/components/ui/date-field";
 export const metadata = { title: "Invoice" };
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
-  const s = await pageRole("accounts"), _id = safeId((await params).id), v = _id && (await invoices().findOne({ _id })); if (!v) notFound(); const id = String(v._id), draft = v.status === "Draft", [st, steps] = await Promise.all([readSettings(), journey(s, draft ? "invoice" : "payment", { invoice: v })]), bad = invoiceProblems({ ...v, seller: draft ? { legalName: st.legalName, address: st.address, trn: st.trn } : v.seller }), paid = paidFils(v.payments), left = v.totalFils - paid, D = ({ n, l, d }: { n: string; l: string; d: Date }) => <DateField label={l} name={n} defaultValue={isoDay(d)} required />;
+  const s = await pageRole("accounts"), _id = safeId((await params).id), v = _id && (await invoices().findOne({ _id })); if (!v) notFound(); const id = String(v._id), draft = v.status === "Draft", [st, steps, cust] = await Promise.all([readSettings(), journey(s, draft ? "invoice" : "payment", { invoice: v }), customers().findOne({ _id: v.customerId }, { projection: { email: 1 } })]), bad = invoiceProblems({ ...v, seller: draft ? { legalName: st.legalName, address: st.address, trn: st.trn } : v.seller }), paid = paidFils(v.payments), left = v.totalFils - paid, D = ({ n, l, d }: { n: string; l: string; d: Date }) => <DateField label={l} name={n} defaultValue={isoDay(d)} required />;
   const state = payState(v), order = v.orderId && <Link href={`/admin/orders/${v.orderId}/`} className="btn btn-soft">Open order</Link>;
   const next = draft ? bad.length ? <Next k="a" say="Before it can be issued, these are still missing or wrong:"><ul className="flex w-full list-disc flex-col gap-1 pl-5 text-bad">{bad.map((b) => <li key={b}>{b}</li>)}</ul></Next>
       : <Next say="Ready to issue. Create it in Zoho Books, then enter its number here. The invoice is locked after that."><ActForm ask={{ title: "Mark this invoice as issued?", text: "It is locked after this. Only a credit note can cancel it.", yes: "Mark as issued", no: "Not yet" }} action={issue.bind(null, id, v.version)} className="flex flex-wrap items-end gap-2"><Field name="officialNo" label={v.creditOf ? "Zoho credit note number" : "Zoho invoice number"} placeholder="INV-000001" required /><button className="btn btn-red">Mark as issued</button></ActForm></Next>
     : v.creditOf ? <Next k="g" say="This credit note is issued. Nothing more to do." /> : v.status === "Credited" ? <Next k="n" say="Cancelled by a credit note. Prepare a new invoice from the order if the customer still has to pay.">{order}</Next>
     : left > 0 ? <Next k={state === "Overdue" ? "r" : "a"} say={`${aed(left)} is still open. ${state === "Overdue" ? "It was" : "It is"} due on ${date(v.dueAt)}. Enter the money when it arrives.`}><a href="#pay" className="btn btn-red">Enter a payment</a></Next> : <Next k="g" say="Paid in full. This sale is complete.">{order}</Next>;
-  return <><Top title={`${v.creditOf ? "Credit note" : "Invoice"} ${v.officialNo ?? v.no}`} sub={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{v.buyer.name}, {aed(v.totalFils)}</span><Status s={state} /></span>}><a href={`/admin/print/invoice/${id}/`} target="_blank" className="btn btn-soft"><Printer size={18} aria-hidden />{draft ? "Preview" : "Print or PDF"}</a></Top>
+  return <><Top title={`${v.creditOf ? "Credit note" : "Invoice"} ${v.officialNo ?? v.no}`} sub={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{v.buyer.name}, {aed(v.totalFils)}</span><Status s={state} /></span>}>{v.status === "Issued" && cust?.email && <ActButton action={invoiceEmail.bind(null, id)} ask={{ title: `Email this ${v.creditOf ? "credit note" : "invoice"}?`, text: `${v.officialNo ?? v.no} goes to ${cust.email}.`, yes: "Email it", no: "Cancel" }} className="btn btn-soft"><Mail size={18} aria-hidden />Email {v.creditOf ? "credit note" : "invoice"}</ActButton>}<a href={`/admin/print/invoice/${id}/`} target="_blank" className="btn btn-soft"><Printer size={18} aria-hidden />{draft ? "Preview" : "Print or PDF"}</a></Top>
     {v.creditOf && <Note>Cancels invoice {v.creditOf}. Reason: {v.creditReason}</Note>}
     <SaleLine steps={steps}>{next}</SaleLine>
     <Two side={<>{!draft && <Panel title="Details"><Pad><KV items={[["Customer", v.buyer.name], ["Address", v.buyer.address], ["TRN", v.buyer.trn || (v.buyer.notRegistered ? "Not registered" : "")], ["Invoice date", date(v.invoiceDate)], ["Supply date", date(v.supplyDate)], ["Due", v.creditOf ? null : date(v.dueAt)], ["E-invoice", v.eInvoice], ["Order", v.orderId ? <More key="o" href={`/admin/orders/${v.orderId}/`}>Open order</More> : null]]} /></Pad></Panel>}

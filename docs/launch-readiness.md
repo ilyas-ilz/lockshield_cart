@@ -111,9 +111,15 @@ chat, email or a committed file.
   live, ≥16 chars; protects the 15-minute reminder/broadcast/automation
   cron in `vercel.json` — Vercel Pro is required for that schedule).
 - [ ] `R2_ENDPOINT`, `R2_BUCKET` (or `R2_BUCKET_NAME`), `R2_ACCESS_KEY_ID`,
-  `R2_SECRET_ACCESS_KEY` — bucket-scoped key, bucket not public (`r2.dev`
-  off, no public domain), `MEDIA_BASE_URL` left empty so photos are served
-  by the site and customer files stay private.
+  `R2_SECRET_ACCESS_KEY` — bucket-scoped key. Photo address: either leave
+  `MEDIA_BASE_URL` and `NEXT_PUBLIC_MEDIA_BASE_URL` both empty (photos served
+  by the site at `/media`, bucket private, customer files stay private), or
+  set **both to the same public address** (folder included, e.g.
+  `https://cdn.lockshield.ae/lockshield_cart`) and redeploy — browser-built
+  pictures (compare, cart, search, CRM) only see the `NEXT_PUBLIC_` name,
+  which is baked in at build time. One without the other breaks those
+  pictures. A public address exposes everything under it, so only use it
+  for a folder/bucket meant to be public.
 - [ ] `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (both; phase 5).
 - [ ] `NEXT_PUBLIC_GA_ID` (phase 5; empty = no analytics, admin never
   tracked).

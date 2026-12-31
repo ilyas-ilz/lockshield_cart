@@ -1,7 +1,7 @@
 "use client";
 import { KeyRound, UserRound } from "lucide-react";
 import { useActionState } from "react";
-import { changePassword, signIn, signInCode } from "@/server/actions/session";
+import { changePassword, resetWithToken, signIn, signInCode } from "@/server/actions/session";
 import { Field } from "../store/field";
 import { PasswordField } from "../ui/password-field";
 export function LoginForm({ changed, hello }: { changed: boolean; hello: string }) {
@@ -18,4 +18,10 @@ function CodeForm() {
 export function PasswordForm({ first }: { first: boolean }) {
   const [s, go, busy] = useActionState(changePassword, {});
   return <form action={go} className="flex w-full flex-col gap-4.5"><h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-.02em]">{first ? "Choose your own password" : "Change password"}</h1>{s.error && <p role="alert" className="rounded-lg bg-redt px-4 py-3 font-medium text-deep">{s.error}</p>}<PasswordField name="old" label={first ? "Password you were given" : "Current password"} placeholder="The one you use now" autoComplete="current-password" /><PasswordField name="next" label="New password" placeholder="At least 10 characters" autoComplete="new-password" /><PasswordField name="again" label="New password again" placeholder="Type it once more" autoComplete="new-password" /><button disabled={busy} className="btn btn-red mt-1 min-h-12 text-base">{busy ? "Saving" : "Save password"}</button></form>;
+}
+/** The emailed one-time reset link lands here. */
+export function ResetForm({ token, bad }: { token: string; bad: boolean }) {
+  const [s, go, busy] = useActionState(resetWithToken, {});
+  if (bad) return <div className="flex w-full flex-col gap-4.5"><h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-.02em]">This link has expired</h1><p className="text-mut">Reset links work once and last one hour. Ask your admin to email a new one.</p><a href="/admin/login/" className="btn btn-red min-h-12 text-base">Back to sign in</a></div>;
+  return <form action={go} className="flex w-full flex-col gap-4.5"><div><h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-.02em]">Choose a new password</h1><p className="mt-1.5 text-mut">You will be signed out on every device.</p></div>{s.error && <p role="alert" className="rounded-lg bg-redt px-4 py-3 font-medium text-deep">{s.error}</p>}<input type="hidden" name="token" value={token} /><PasswordField name="next" label="New password" placeholder="At least 10 characters" autoComplete="new-password" /><PasswordField name="again" label="New password again" placeholder="Type it once more" autoComplete="new-password" /><button disabled={busy} className="btn btn-red mt-1 min-h-12 text-base">{busy ? "Saving" : "Save new password"}</button></form>;
 }

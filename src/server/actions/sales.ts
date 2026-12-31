@@ -5,15 +5,19 @@ import { ObjectId } from "mongodb";
 import { has } from "@/core/access";
 import { ORDER_STATUS, TASK_STATUS } from "@/core/crm";
 import { fromDay, pastDueError, todayDubai } from "@/core/dates";
+import { invoiceMail, isEmail, quoteMail } from "@/core/email";
+import { paidFils } from "@/core/invoice";
 import { toFils } from "@/core/money";
+import { env } from "@/env";
+import { sendEmail } from "../mailer";
 import type { Line } from "../crm-types";
 import { later } from "../later";
 import { editOrder, moveOrder, orders, tellOrders } from "../repos/orders";
 import { acceptQuote, createQuote, editQuote, quotes, setQuote } from "../repos/quotes";
 import { addPayment, blankInvoice, creditInvoice, invoiceFromOrder, invoices, issueInvoice, saveInvoice } from "../repos/invoices";
 import { createTask, isLink, linkFor, mayTask, moveTask, tasks } from "../repos/tasks";
-import { leads, listStaff, notify } from "../repos/people";
-import { act, audit, Denied, type Result, type Staff } from "../staff";
+import { customers, leads, listStaff, log, notify } from "../repos/people";
+import { act, audit, Denied, slow, type Result, type Staff } from "../staff";
 type P = Result | null; const id24 = (s: string) => { if (typeof s !== "string" || !/^[a-f0-9]{24}$/.test(s)) throw new Error("Record not found"); return s; }, str = (f: FormData, k: string, n = 2000) => String(f.get(k) ?? "").trim().slice(0, n), num = (v: number) => z.number({ error: "Reload the page and try again" }).int().parse(v), ver = (f: FormData) => z.coerce.number().int().parse(f.get("version"));
 /* vatBps/pricesIncludeVat are the line's VAT snapshot (from the product, or kept from the saved
    document). Missing means the shop/document default is stamped in the repo. Cost is never a line field. */
@@ -47,11 +51,39 @@ export const saveQuote = async (id: string, _: P, f: FormData) => act(["hr", "sa
 export const quoteStatus = async (id: string, _: P, f: FormData) => act(["hr", "sales", "orders"], async (s) => { await myQuote(s, id); await setQuote(id, z.enum(["Sent", "Declined"]).parse(f.get("to")), s.name); return "Saved"; });
 export const quoteToOrder = async (id: string) => act(["hr", "sales", "orders"], async (s) => { await myQuote(s, id); const o = await acceptQuote(id, s); await tellOrders(o); revalidateTag("products", "max"); await orderAutomation(String(o._id), o.status); return { msg: `Order ${o.no} created`, ...(!s.own && has(s.roles, ["orders", "accounts"]) && { href: `/admin/orders/${o._id}/` }) }; });
 
+/** Emails the quotation with its customer link. Same roles and own-only rule as the quote page.
+    Lines carry selling prices only; cost/margin never reach the template. */
+export const quoteEmail = async (id: string) => act(["hr", "sales", "orders"], async (s) => {
+  await slow("email-quote", 20, 10, s); const q = await myQuote(s, id);
+  if (q.status === "Draft") throw new Error("Mark the quotation as sent first, so the customer link works.");
+  const to = isEmail(q.contact.email) ? q.contact.email : (await customers().findOne({ _id: q.customerId }, { projection: { email: 1 } }))?.email;
+  if (!isEmail(to)) throw new Error("This customer has no email address. Add one on the customer record first.");
+  await sendEmail(to, quoteMail({ siteUrl: env.SITE_URL, name: q.contact.name, no: q.no, url: `${env.SITE_URL}/quote/${q.token}/`, validUntil: q.validUntil, lines: q.lines, goodsFils: q.totals.goodsFils, deliveryFils: q.totals.deliveryFils, vatFils: q.totals.vatFils, totalFils: q.totals.totalFils, terms: q.terms }));
+  await log({ customerId: q.customerId, leadId: q.leadId, kind: "quote", title: `Quotation ${q.no} emailed`, text: to, by: s.name });
+  await audit(s, "Emailed quotation", q.no, { to });
+  if (q.ownerId !== s.id) await notify([q.ownerId], `${s.name} emailed quotation ${q.no} to the customer`, `/admin/quotes/${id}/`);
+  return `Quotation ${q.no} emailed to ${to}`;
+});
+
 export const newInvoice = async (_: P, f: FormData) => act(["accounts"], async (s) => { const v = await blankInvoice(id24(str(f, "customerId")), s.name); return { msg: "Draft ready", href: `/admin/invoices/${v._id}/` }; });
 export const editInvoice = async (id: string, _: P, f: FormData) => act(["accounts"], async (s) => { await saveInvoice(id24(id), ver(f), { lines: lines(f), buyer: { name: str(f, "buyerName", 200), address: str(f, "buyerAddress", 400), trn: str(f, "buyerTrn", 30).replace(/\s/g, ""), notRegistered: f.get("notRegistered") === "on" }, invoiceDate: day(f, "invoiceDate", "invoice date"), supplyDate: day(f, "supplyDate", "supply date"), dueAt: day(f, "dueAt", "due date"), terms: str(f, "terms") }); await audit(s, "Edited invoice draft", id); return "Draft saved"; });
 export const issue = async (id: string, version: number, _: P, f: FormData) => act(["accounts"], async (s) => { const no = str(f, "officialNo", 40); await issueInvoice(id24(id), num(version), no, s.name); await audit(s, "Issued invoice", id, { no }); return `Invoice ${no} is issued and locked`; });
 export const pay = async (id: string, _: P, f: FormData) => act(["accounts"], async (s) => { const a = toFils(str(f, "amount", 20)); if (!a) throw new Error("Enter the amount received"); await addPayment(id24(id), a, str(f, "method", 60) || "Bank transfer", day(f, "date", "payment date"), s.name); await audit(s, "Recorded payment", id, { a }); return "Payment recorded"; });
 export const credit = async (id: string, _: P, f: FormData) => act(["accounts"], async (s) => { const c = await creditInvoice(id24(id), str(f, "reason", 300), s.name); await audit(s, "Credited invoice", id); return { msg: "Credit note draft ready", href: `/admin/invoices/${c._id}/` }; });
+
+/** Emails an issued invoice (or credit note) summary to the customer. Accounts role only. */
+export const invoiceEmail = async (id: string) => act(["accounts"], async (s) => {
+  await slow("email-invoice", 20, 10, s);
+  const v = await invoices().findOne({ _id: new ObjectId(id24(id)) }); if (!v) throw new Error("Invoice not found");
+  if (v.status !== "Issued") throw new Error(v.status === "Draft" ? "Issue the invoice first. A draft can still change." : "This invoice was cancelled by a credit note. Email the credit note instead.");
+  const c = await customers().findOne({ _id: v.customerId }, { projection: { email: 1, name: 1 } });
+  if (!isEmail(c?.email)) throw new Error("This customer has no email address. Add one on the customer record first.");
+  const no = v.officialNo ?? v.no;
+  await sendEmail(c.email, invoiceMail({ siteUrl: env.SITE_URL, name: c.name || v.buyer.name, no, credit: !!v.creditOf, dueAt: v.dueAt, lines: v.lines, netFils: v.netFils, vatFils: v.vatFils, totalFils: v.totalFils, paidFils: paidFils(v.payments), terms: v.terms }));
+  await log({ customerId: v.customerId, kind: "invoice", title: `${v.creditOf ? "Credit note" : "Invoice"} ${no} emailed`, text: c.email, by: s.name });
+  await audit(s, "Emailed invoice", no, { to: c.email });
+  return `${v.creditOf ? "Credit note" : "Invoice"} ${no} emailed to ${c.email}`;
+});
 
 export const addTask = async (_: P, f: FormData) => act([], async (s) => { const title = z.string().trim().min(3, "Write what needs to be done").max(200).parse(f.get("title")), d = str(f, "date"), at = d ? fromDay(d, str(f, "time") || "17:00") : null, type = str(f, "type"); if (d && !at) throw new Error("Choose a real date"); const past = pastDueError(at); if (past) throw new Error(past); const id = await createTask({ title, assigneeId: str(f, "assigneeId"), dueAt: at, link: isLink(type) ? await linkFor(type, str(f, "id", 40), s) : null, note: str(f, "note") }, s); return { msg: "Task given", href: `/admin/tasks/${id}/` }; });
 export const taskStatus = async (id: string, _: P, f: FormData) => act([], async (s) => { await moveTask(id24(id), z.enum(TASK_STATUS).parse(f.get("status")), s); return "Task updated"; });

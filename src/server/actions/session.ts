@@ -47,6 +47,18 @@ export const twoStepStop = async (_: Result | null, f: FormData) => act([], asyn
   await audit(s, "Turned off two-step sign-in", s.name); return "Two-step sign-in is off"; });
 export const signOutOthers = async () => act([], async (s) => { const now = await auth.api.getSession({ headers: await headers() }); if (!now) throw new Error("Sign in again"); const n = await endOtherSessions(s.id, now.session.token); await audit(s, "Signed out other devices", s.name, { n }); return n ? `Signed out on ${n} other ${n === 1 ? "device" : "devices"}` : "No other device was signed in"; });
 export async function signOut() { try { await auth.api.signOut({ headers: await headers() }); } catch { /* already signed out */ } redirect("/admin/login/"); }
+/** Finishes the emailed reset link. The token is one-time and expires in an hour (Better Auth). */
+export async function resetWithToken(_: LoginState, f: FormData): Promise<LoginState> {
+  const token = String(f.get("token") ?? "").trim().slice(0, 200);
+  const r = z.object({ next: z.string().min(10, "Use at least 10 characters").max(128), again: z.string() }).refine((v) => v.next === v.again, "The two new passwords are different").safeParse(Object.fromEntries(f));
+  if (!token) return { error: "This reset link is incomplete. Ask your admin to email a new one." };
+  if (!r.success) return { error: r.error.issues[0]!.message };
+  const weak = weakPassword(r.data.next); if (weak) return { error: weak };
+  if (!(await allow("reset-token", 10, 15, await visitor()))) return { error: "Too many tries. Wait 15 minutes." };
+  try { await auth.api.resetPassword({ body: { newPassword: r.data.next, token } }); }
+  catch { return { error: "This reset link has expired or was already used. Ask your admin to email a new one." }; }
+  redirect("/admin/login/?changed=1");
+}
 export async function changePassword(_: LoginState, f: FormData): Promise<LoginState> {
   const s = await currentStaff(); if (!s) redirect("/admin/login/"); const r = z.object({ old: z.string().min(1, "Enter your current password").max(200), next: z.string().min(10, "Use at least 10 characters").max(128), again: z.string() }).refine((v) => v.next === v.again, "The two new passwords are different").refine((v) => v.next !== v.old, "Choose a password you have not used here").safeParse(Object.fromEntries(f));
   if (!r.success) return { error: r.error.issues[0]!.message }; const weak = weakPassword(r.data.next, [s.name, s.email]); if (weak) return { error: weak }; if (!(await allow("password", 8, 15, s.id))) return { error: "Too many tries. Wait 15 minutes." };

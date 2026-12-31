@@ -1,5 +1,8 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Mail } from "lucide-react";
+import { smtpProblems } from "@/core/email";
 import { env, isLiveDomain } from "@/env";
+import { testEmail } from "@/server/actions/manage";
+import { ActButton } from "./act";
 import { Chip, Fold } from "./ui";
 
 type Row = { label: string; note: string; missing: string[]; total: number; deferred?: boolean; children: React.ReactNode };
@@ -27,8 +30,17 @@ export function Connections() {
   const wa = missingOf([["WHATSAPP_TOKEN", env.WHATSAPP_TOKEN], ["WHATSAPP_PHONE_ID", env.WHATSAPP_PHONE_ID], ["WHATSAPP_APP_SECRET", env.WHATSAPP_APP_SECRET], ["WHATSAPP_VERIFY_TOKEN", env.WHATSAPP_VERIFY_TOKEN]]);
   const turnstile = missingOf([["TURNSTILE_SITE_KEY", env.TURNSTILE_SITE_KEY], ["TURNSTILE_SECRET_KEY", env.TURNSTILE_SECRET_KEY]]);
   const r2 = missingOf([["R2_ENDPOINT", env.R2_ENDPOINT], ["R2_BUCKET", env.R2_BUCKET], ["R2_ACCESS_KEY_ID", env.R2_ACCESS_KEY_ID], ["R2_SECRET_ACCESS_KEY", env.R2_SECRET_ACCESS_KEY]]);
-  const off = [wa, turnstile, r2].filter((l) => l.length).length;
-  return <Fold title="Connections" id="connections" now={off ? "Some services are not connected yet" : "WhatsApp, photos and the spam check are connected"}><p className="px-4 pt-3 pb-3">This part is for the person who looks after the website. Each service shows what is missing and how to connect it.</p>
+  /* Photo address: server reads MEDIA_BASE_URL/R2_PUBLIC_URL, browser code can only
+     see NEXT_PUBLIC_MEDIA_BASE_URL (baked in at build time). One without the other
+     breaks pictures in compare/cart/search/CRM, so name the missing twin. Raw
+     process.env here, because env.ts aliases them together and would hide it. */
+  const mediaServer = (process.env.MEDIA_BASE_URL || process.env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  const mediaPublic = (process.env.NEXT_PUBLIC_MEDIA_BASE_URL || "").trim().replace(/\/+$/, "");
+  const mediaMissing = mediaServer && !mediaPublic ? ["NEXT_PUBLIC_MEDIA_BASE_URL"] : mediaPublic && !mediaServer ? ["MEDIA_BASE_URL"] : [];
+  const mediaMismatch = !!mediaServer && !!mediaPublic && mediaServer !== mediaPublic;
+  const smtp = smtpProblems(env);
+  const off = [wa, turnstile, [...r2, ...mediaMissing], smtp].filter((l) => l.length).length;
+  return <Fold title="Connections" id="connections" now={off ? "Some services are not connected yet" : "WhatsApp, photos, email and the spam check are connected"}><p className="px-4 pt-3 pb-3">This part is for the person who looks after the website. Each service shows what is missing and how to connect it.</p>
     <Connection label="WhatsApp Business" note="Customer chats arrive here and you answer from here" missing={wa} total={4} deferred>
       <Steps items={[
         <>You need a Meta Business account with a WhatsApp Business Account (WABA). Open <Ext href="https://business.facebook.com/">Meta Business Suite</Ext> and finish business verification if Meta asks.</>,
@@ -44,9 +56,24 @@ export function Connections() {
       <p className="mt-1.5 text-sm text-mut"><Code>WHATSAPP_BUSINESS_ID</Code> is the WABA ID. It is optional for receiving and replying, but needed to load approved templates for messages after the 24-hour window.{env.WHATSAPP_BUSINESS_ID ? "" : " It is not set yet."}</p>
       <Where />
     </Connection>
-    <Connection label="Photos and files" note="Cloudflare R2" missing={r2} total={4}>
-      <Steps items={[<>In <Ext href="https://dash.cloudflare.com/">Cloudflare</Ext> open R2, create the bucket and an R2 API token limited to that bucket.</>, <>Copy the S3 endpoint, bucket name, access key ID and secret access key into the four names below.</>, <>Keep the bucket private, because customer files are in it. Do not switch on the public r2.dev address.</>]} />
-      <Names names={["R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]} /><Where />
+    <Connection label="Photos and files" note="Cloudflare R2" missing={[...r2, ...mediaMissing]} total={6}>
+      <Steps items={[<>In <Ext href="https://dash.cloudflare.com/">Cloudflare</Ext> open R2, create the bucket and an R2 API token limited to that bucket.</>, <>Copy the S3 endpoint, bucket name, access key ID and secret access key into the four names below. To keep files in a folder inside the bucket, write the bucket as <Code>bucket/folder</Code>.</>, <>Product photos can load from a public address (for example <Code>https://cdn.lockshield.ae/lockshield_cart</Code>, folder included). If you use one, set it under <strong>both</strong> <Code>MEDIA_BASE_URL</Code> and <Code>NEXT_PUBLIC_MEDIA_BASE_URL</Code>, same value: the server reads the first, but compare, cart, search and CRM pictures are built in the browser, which can only see the <Code>NEXT_PUBLIC_</Code> name. That name is baked in when the site is built, so changing it needs a redeploy. Leave both empty and photos load through the site itself at <Code>/media</Code>.</>, <>A public address makes everything under it reachable by anyone who knows the address, customer files included. Only point it at a folder or bucket meant to be public.</>]} />
+      {mediaMismatch && <p className="mb-2 rounded-lg bg-warnt px-3 py-2 text-[.9375rem]"><Code>MEDIA_BASE_URL</Code> and <Code>NEXT_PUBLIC_MEDIA_BASE_URL</Code> are set to different addresses. Make them the same value, then redeploy, or some pictures will break.</p>}
+      <Names names={["R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "MEDIA_BASE_URL", "NEXT_PUBLIC_MEDIA_BASE_URL"]} /><Where />
+    </Connection>
+    <Connection label="Email (SMTP)" note="Quotations, invoices and staff password reset links" missing={smtp} total={5}>
+      <Steps items={[
+        <>Use the mailbox the shop sends from, for example <Code>sales@lockshieldcart.com</Code>. Your mail host (Google Workspace, Microsoft 365, Zoho, or the domain host) shows its SMTP host, port and sign-in name in its mail settings.</>,
+        <>Port <Code>465</Code> means secure connection from the start. Port <Code>587</Code> upgrades with STARTTLS. Leave <Code>SMTP_SECURE</Code> empty unless your host says otherwise; the site refuses to send the password without encryption.</>,
+        <>If the mailbox uses two-step sign-in, create an <strong>app password</strong> for this website and use that as <Code>SMTP_PASS</Code>. Never use the main mailbox password, and never paste it into chat.</>,
+        <><Code>SMTP_FROM</Code> is what customers see, for example <Code>Lock Shield Cart &lt;sales@lockshieldcart.com&gt;</Code>. It must be an address the mailbox is allowed to send as.</>,
+        <>For mail to reach inboxes, the domain needs <strong>SPF, DKIM and DMARC</strong> records in DNS, set up with the mail host. Without them, quotations and invoices land in spam.</>,
+        <>After setting the names and redeploying, press <strong>Send test email</strong>. It sends a real email to your own staff address.</>,
+      ]} />
+      <Names names={["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURE"]} />
+      <p className="mt-1.5 text-sm text-mut"><Code>SMTP_SECURE</Code> is optional: <Code>true</Code> for port 465, <Code>false</Code> for STARTTLS ports. Empty means the site works it out from the port.</p>
+      <div className="mt-3"><ActButton action={testEmail} ask={{ title: "Send a test email?", text: "A real test email goes to your own staff address.", yes: "Send test email", no: "Cancel" }} className="btn btn-soft"><Mail size={18} aria-hidden />Send test email</ActButton></div>
+      <Where />
     </Connection>
     <Connection label="Spam check on forms" note="Cloudflare Turnstile" missing={turnstile} total={2}>
       <Steps items={[
